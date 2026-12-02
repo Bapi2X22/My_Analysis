@@ -13,7 +13,7 @@ ROOT.gROOT.ForceStyle()
 # Plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check/Before_BDT/"
 # Plot_dir_BDT = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check/After_BDT/"
 
-plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_pBDT/After_allCorr_random_sig/"
+plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_pBDT/After_allCorr_random_sig_old/"
 
 # Plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_without_DY/Before_BDT/"
 # Plot_dir_BDT = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_without_DY/After_BDT/"
@@ -23,7 +23,7 @@ def CMS_label(pad,
               lumi=109.0,
               year="2024",
               energy="13.6 TeV",
-              status="Simulation Preliminary",
+              status="Private work",
               x=0.12,
               y=0.95):
 
@@ -280,7 +280,15 @@ variables_list = [
     "delphi_gg",
     "delphi_bb",
     "delphi_bbgg",
-    "delphi_ggMET_Puppi"
+    "delphi_ggMET_Puppi",
+    "pholead_phi",
+    "pholead_pt",
+    "phosublead_phi",
+    "phosublead_pt",
+
+    # Jets
+    "first_jet_pt",
+    "second_jet_pt",
 ]
 
 plot_config = {
@@ -386,6 +394,49 @@ plot_config = {
         "range": (0, 3.2),
         "nbins": 16,
         "xlabel": "#Delta#phi between #gamma#gamma and MET",
+    },
+    # Photons
+    "pholead_pt": {
+        "range": (0.0, 200.0),
+        "nbins": 40,
+        "xlabel": "Leading photon p_{T} [GeV]",
+    },
+    "phosublead_pt": {
+        "range": (0.0, 200.0),
+        "nbins": 40,
+        "xlabel": "Subleading photon p_{T} [GeV]",
+    },
+    "pholead_eta": {
+        "range": (-2.5, 2.5),
+        "nbins": 25,
+        "xlabel": "Leading photon #eta",
+    },
+    "phosublead_eta": {
+        "range": (-2.5, 2.5),
+        "nbins": 25,
+        "xlabel": "Subleading photon #eta",
+    },
+    "pholead_phi": {
+        "range": (-3.2, 3.2),
+        "nbins": 32,
+        "xlabel": "Leading photon #phi",
+    },
+    "phosublead_phi": {
+        "range": (-3.2, 3.2),
+        "nbins": 32,
+        "xlabel": "Subleading photon #phi",
+    },
+
+    # Jets
+    "first_jet_pt": {
+        "range": (0.0, 200.0),
+        "nbins": 40,
+        "xlabel": "Leading b-Jet p_{T} [GeV]",
+    },
+    "second_jet_pt": {
+        "range": (0.0, 200.0),
+        "nbins": 40,
+        "xlabel": "Subleading b-Jet p_{T} [GeV]",
     }
 }
 
@@ -396,8 +447,8 @@ plot_config = {
 bkg_base = (
     "/eos/user/b/bbapi/"
     "My_Analysis/2024_efficiency_study/"
-    # "Backgrounds/NTuples_2024_BKG_overlap_removal_final/merged_all_cat"
-    "Backgrounds/NTuples_2024_BKG_rem_corr/merged"
+    "Backgrounds/NTuples_2024_BKG_rem_corr_minus_prob/merged"
+    # "Backgrounds/NTuples_2024_BKG_rem_corr/merged"
 )
 
 data_base = (

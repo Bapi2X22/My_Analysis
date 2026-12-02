@@ -21,20 +21,20 @@ from sklearn import metrics
 # --------------------------------------------------
 
 # model_file = "Model_output/BDT_reference_model_equalized_weight_261126_v4/BDT_reference_model_equalized_weight_261126_v4.pkl"
-model_file = "Model_output/BDT_reference_model_m20_271126/BDT_reference_model_m20_271126.pkl"
+model_file = "Model_output/BDT_reference_model_equalized_weight_291126_v5/BDT_reference_model_equalized_weight_291126_v5.pkl"
 output_signal = "signal_scored.parquet"
 output_background = "background_scored.parquet"
 output_data = "data_scored.parquet"
 # sig_file_name = "Merged_Inputs/signal_merged_equalized_weight_allCat.root"
-sig_file_name = "Merged_Inputs/signal_M20_allCat.root"
-bkg_file_name = "Merged_Inputs/backgrounds_merged_allCat.root"
+sig_file_name = "Merged_Inputs/signal_merged_allCat_minus_prob.root"
+bkg_file_name = "Merged_Inputs/backgrounds_merged_allCat_minus_prob.root"
 data_base = (
     "/eos/user/b/bbapi/"
     "My_Analysis/2024_efficiency_study/"
     "Data/NTuples_2024_Data_skim_lepCorr/merged"
 )
 
-plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_pBDT/BDT_reference_model_m20_271126/"
+plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_pBDT/BDT_reference_model_equalized_weight_291126_v5_without_DATA/"
 os.makedirs(plot_dir, exist_ok=True)
 
 mass_grid = np.array(
@@ -4023,28 +4023,28 @@ for mass in mass_grid:
         v: k for k, v in process_map.items()
     }
 
-    # drawScoresInferenceROOT(
-    #     df_sig,
-    #     df_bkg,
-    #     mass=mass,
-    #     name=name,
-    #     process_col="process_id",
-    #     process_map=process_map
-    # )
-
-    drawScoresInferenceROOTwithDATA(
-        df_sig=df_sig,
-        df_bkg=df_bkg,
-        df_data=df_data,
+    drawScoresInferenceROOT(
+        df_sig,
+        df_bkg,
         mass=mass,
         name=name,
-        nBins=25,
-        c_min=0,
-        c_max=1,
-        weight_col="weight",
         process_col="process_id",
-        process_map=process_map,
+        process_map=process_map
     )
+
+    # drawScoresInferenceROOTwithDATA(
+    #     df_sig=df_sig,
+    #     df_bkg=df_bkg,
+    #     df_data=df_data,
+    #     mass=mass,
+    #     name=name,
+    #     nBins=25,
+    #     c_min=0,
+    #     c_max=1,
+    #     weight_col="weight",
+    #     process_col="process_id",
+    #     process_map=process_map,
+    # )
 
     auc_results[mass] = drawROCInference(
         df_sig=df_sig,
@@ -4076,23 +4076,23 @@ for mass in signal_mass_points:
             print(f"Skipping {obs_name}: not in background Parquet")
             continue
 
-        make_stack_after_bdt_cut_with_overlay(
-            obs_name=obs_name,
-            mass=mass,
-            df_sig=df_sig,
-            df_bkg=df_bkg,
-            bdt_cut=bdt_cut, bdt_operator=bdt_operator
-        )
+        # make_stack_after_bdt_cut_with_overlay(
+        #     obs_name=obs_name,
+        #     mass=mass,
+        #     df_sig=df_sig,
+        #     df_bkg=df_bkg,
+        #     bdt_cut=bdt_cut, bdt_operator=bdt_operator
+        # )
 
-        make_stack_after_bdt_with_data(
-            obs_name=obs_name,
-            mass=mass,
-            df_sig=df_sig,
-            df_bkg=df_bkg,
-            df_data=df_data,
-            bdt_cut=bdt_cut,
-            bdt_operator=bdt_operator
-        )
+        # make_stack_after_bdt_with_data(
+        #     obs_name=obs_name,
+        #     mass=mass,
+        #     df_sig=df_sig,
+        #     df_bkg=df_bkg,
+        #     df_data=df_data,
+        #     bdt_cut=bdt_cut,
+        #     bdt_operator=bdt_operator
+        # )
 
 
 print("Background events:", len(df_bkg))

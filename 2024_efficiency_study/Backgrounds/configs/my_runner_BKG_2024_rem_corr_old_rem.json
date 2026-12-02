@@ -1,0 +1,18 @@
+{
+    "samplejson": "sample_skimmed.json",
+    "workflow": "HtoAAtoBBGG_WH_processor",
+    "metaconditions": "Era2023_postBPix_v1_mine",
+    "taggers": [],
+    "year": {
+        "WGtoLNuG_24SummerRun3": ["2024"],
+        "DYGto2LG50_24SummerRun3": ["2024"],
+        "WtoMuNu2J_24SummerRun3": ["2024"]
+
+    },
+    "corrections": {
+        "WGtoLNuG_24SummerRun3": ["Smearing", "TriggerSF_singleLep", "Electron_Smearing_EGM", "MuonScaRe", "MuonIdMediumSF", "ElectronIdSFWP80iso", "MuonIsoMediumSF_IdMedium", "jec_jet_syst", "bTagFixedWP_UParTAK4Medium_bbgg","Pileup"],
+        "DYGto2LG50_24SummerRun3": ["Smearing", "TriggerSF_singleLep", "Electron_Smearing_EGM", "MuonScaRe", "MuonIdMediumSF", "ElectronIdSFWP80iso", "MuonIsoMediumSF_IdMedium", "jec_jet_syst", "bTagFixedWP_UParTAK4Medium_bbgg", "Pileup"],
+        "WtoMuNu2J_24SummerRun3": ["Smearing", "TriggerSF_singleLep", "Electron_Smearing_EGM", "MuonScaRe", "MuonIdMediumSF", "ElectronIdSFWP80iso", "MuonIsoMediumSF_IdMedium", "jec_jet_syst", "bTagFixedWP_UParTAK4Medium_bbgg", "Pileup"]
+    },
+    "systematics": {}
+}

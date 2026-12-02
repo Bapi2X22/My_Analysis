@@ -1029,15 +1029,15 @@ if __name__ == '__main__':
             **params,
 
             "learning_rate": trial.suggest_float(
-                "learning_rate", 0.05, 0.1, log=True
+                "learning_rate", 0.01, 0.1, log=True
             ),
 
             "max_depth": trial.suggest_int(
-                "max_depth", 2, 3
+                "max_depth", 2, 5
             ),
 
             "gamma": trial.suggest_float(
-                "gamma", 2.0, 10.0
+                "gamma", 0.5, 10.0
             ),
 
             "min_child_weight": trial.suggest_float(
@@ -1053,23 +1053,24 @@ if __name__ == '__main__':
             ),
 
             "reg_lambda": trial.suggest_float(
-                "reg_lambda", 0.1, 100.0, log=True
+                "reg_lambda", 0.2, 100.0, log=True
             ),
 
             "reg_alpha": trial.suggest_float(
-                "reg_alpha", 1e-5, 10.0, log=True
+                # "reg_alpha", 5e-5, 10.0, log=True
+                "reg_alpha", 0.2, 10.0, log=True
             ),
         }
 
         trial_model = xgb.train(
             params=trial_params,
             dtrain=training,
-            num_boost_round=3000,
+            num_boost_round=55,
             evals=[
                 (training, "train"),
                 (validation, "validation"),
             ],
-            early_stopping_rounds=50,
+            early_stopping_rounds=5,
             verbose_eval=False,
         )
 

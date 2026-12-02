@@ -1,0 +1,532 @@
+"""
+Double-DisCo network in PyTorch (no mass-regression branch), fully seeded.
+
+    input (74) -> BatchNorm (normData)
+               -> Linear(200)+ReLU (pre_disc_0) -> BatchNorm (pre_disc_1)
+               -> head 1: Linear(200)+ReLU (disc_1) -> Dropout (dropout_3) -> Linear(1)+Sigmoid (disc_2)
+               -> head 2: Linear(200)+ReLU (disc_3) -> Dropout (dropout_4) -> Linear(1)+Sigmoid (disc_4)
+    output: scores (batch, 2) = [s1, s2]
+
+All three terms are weighted by the per-event weight (evt_wgt) after the
+negative-weight treatment and signal/background equalisation (see preprocess_weights).
+
+Loss = lambda_bce * L_BCE + lambda_disco * L_DisCo + lambda_closure * L_closure
+
+L_BCE is summed over the two heads (so it lies in (0, 2*lambda_bce) for a bounded BCE).
+Default (fixed) hyperparameters from Table 1 of the paper:
+    lambda_bce = 1, lambda_disco = 10, lambda_closure = 1
+which at convergence give contributions lambda*L of roughly  BCE ~ 1, DisCo ~ 0.1, closure ~ 0.01.
+The optimal values depend on batch size and learning rate, so check the printed
+contribution/BCE columns and tune. (adaptive=True, which forces the ratios at every step,
+is still available but does NOT work well: it removes the penalty when the scores correlate.)
+with RANDOM ABCD bin edges (B1, B2) redrawn every batch from a dedicated,
+seeded generator, so the whole run is reproducible.
+
+Label convention: y = 1 signal, y = 0 background.
+"""
+import copy
+import os
+import random
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.utils.data import DataLoader, TensorDataset
+
+N_FEATURES = 74
+N_HIDDEN = 200
+EPS = 1e-8
+
+
+# --------------------------------------------------------------------------
+# Event weights: negative-weight treatment + signal/background equalisation
+# --------------------------------------------------------------------------
+def preprocess_weights(y, w):
+    """Same logic as the original pandas code, vectorised.
+
+    1. Negative weights: take |w| and rescale so the class total is unchanged
+       (sum_orig / sum_abs), separately for signal and background.
+    2. Equalise: scale the signal weights so  sum(w_sig) == sum(w_bkg).
+
+    y : (N,) labels (1 = signal, 0 = bkg),  w : (N,) raw evt_wgt.  Returns new w (N,).
+    """
+    y = torch.as_tensor(y).double()
+    w = torch.as_tensor(w).double().clone()
+    sig, bkg = y == 1, y == 0
+
+    for m in (sig, bkg):
+        orig_sum = w[m].sum()
+        w[m] = w[m].abs()
+        w[m] = w[m] * (orig_sum / w[m].sum())
+
+    w[sig] = w[sig] * (w[bkg].sum() / w[sig].sum())     # sum_sig == sum_bkg
+    print(f"sum w (sig) = {w[sig].sum().item():.6g} | sum w (bkg) = {w[bkg].sum().item():.6g}")
+    return w.float()
+
+
+# --------------------------------------------------------------------------
+# Reproducibility
+# --------------------------------------------------------------------------
+def set_seed(seed: int = 42, deterministic: bool = True):
+    """Fix every RNG (Python, NumPy, torch CPU/CUDA) and request deterministic kernels."""
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"   # needed for deterministic cuBLAS
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    if deterministic:
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+        torch.use_deterministic_algorithms(True)
+
+
+def seed_worker(worker_id):
+    """Seed DataLoader workers (only matters if num_workers > 0)."""
+    worker_seed = torch.initial_seed() % 2**32
+    np.random.seed(worker_seed)
+    random.seed(worker_seed)
+
+
+# --------------------------------------------------------------------------
+# Model
+# --------------------------------------------------------------------------
+class DoubleDisCo(nn.Module):
+    def __init__(self, n_features=N_FEATURES, n_hidden=N_HIDDEN, dropout=0.2):
+        super().__init__()
+        self.normData = nn.BatchNorm1d(n_features)
+        self.pre_disc_0 = nn.Linear(n_features, n_hidden)
+        self.pre_disc_1 = nn.BatchNorm1d(n_hidden)
+
+        # network 1
+        self.disc_1 = nn.Linear(n_hidden, n_hidden)
+        self.dropout_3 = nn.Dropout(dropout)
+        self.disc_2 = nn.Linear(n_hidden, 1)
+        # network 2 (identical structure, independent weights)
+        self.disc_3 = nn.Linear(n_hidden, n_hidden)
+        self.dropout_4 = nn.Dropout(dropout)
+        self.disc_4 = nn.Linear(n_hidden, 1)
+
+    def forward(self, x):
+        x = self.normData(x)
+        x = F.relu(self.pre_disc_0(x))
+        x = self.pre_disc_1(x)
+
+        h1 = self.dropout_3(F.relu(self.disc_1(x)))
+        s1 = torch.sigmoid(self.disc_2(h1))
+        h2 = self.dropout_4(F.relu(self.disc_3(x)))
+        s2 = torch.sigmoid(self.disc_4(h2))
+        return torch.cat([s1, s2], dim=1)       # (batch, 2)
+
+
+# --------------------------------------------------------------------------
+# Loss terms
+# --------------------------------------------------------------------------
+def bce_loss(scores, y, w=None):
+    """Primary loss: weighted BCE of each head's score vs the true label.
+    scores (B,2), y (B,), w (B,) event weights.
+    Summed over the two heads: a network outputting 0.5 everywhere gives 2*ln2 = 1.386."""
+    s = scores.clamp(EPS, 1.0 - EPS)
+    y2 = y[:, None].expand_as(s)
+    bce = F.binary_cross_entropy(s, y2, reduction="none")       # (B, 2)
+    if w is None:
+        return bce.mean(dim=0).sum()
+    return ((bce * w[:, None]).sum(dim=0) / (w.sum() + EPS)).sum()
+
+
+def _centered_dist(x, w):
+    a = (x[:, None] - x[None, :]).abs()
+    row = (a * w[None, :]).sum(dim=1)
+    col = (a * w[:, None]).sum(dim=0)
+    tot = (a * w[:, None] * w[None, :]).sum()
+    return a - row[:, None] - col[None, :] + tot
+
+
+def distance_corr_sq(x, y, w=None):
+    """Differentiable (squared) weighted distance correlation (DisCo)."""
+    if w is None:
+        w = torch.ones_like(x)
+    w = w / (w.sum() + EPS)
+    A, B = _centered_dist(x, w), _centered_dist(y, w)
+    ww = w[:, None] * w[None, :]
+    dcov_xy = (ww * A * B).sum()
+    dcov_xx = (ww * A * A).sum()
+    dcov_yy = (ww * B * B).sum()
+    return dcov_xy / (torch.sqrt(dcov_xx * dcov_yy) + EPS)
+
+
+def disco_loss(scores, y, w=None):
+    """Decorrelate s1 and s2 on background events only (weighted)."""
+    bkg = y == 0
+    if bkg.sum() <= 2:
+        return scores.sum() * 0.0
+    wb = None if w is None else w[bkg]
+    return distance_corr_sq(scores[bkg, 0], scores[bkg, 1], wb)
+
+
+class ClosureLoss:
+    """ABCD non-closure on background with RANDOM bin edges redrawn every call (batch).
+
+        B1, B2 ~ U(b_low, b_high), drawn from a dedicated seeded torch.Generator.
+        N_A = sum s(k(D1-B1)) s(k(D2-B2))    N_B = sum s(k(D1-B1)) s(k(B2-D2))
+        N_C = sum s(k(B1-D1)) s(k(D2-B2))    N_D = sum s(k(B1-D1)) s(k(B2-D2))
+        loss = (N_A N_D - N_B N_C) / (N_A N_D + N_B N_C)       (k = steepness = 100)
+
+    use_abs=True takes |loss| so minimising goes to 0 (the signed ratio would go to -1).
+    """
+
+    def __init__(self, b_low=0.1, b_high=0.9, steepness=100.0, use_abs=True, seed=42):
+        self.b_low, self.b_high = b_low, b_high
+        self.k, self.use_abs, self.seed = steepness, use_abs, seed
+        self._gen = None
+
+    def _generator(self, device):
+        if self._gen is None or self._gen.device != device:
+            self._gen = torch.Generator(device=device)
+            self._gen.manual_seed(self.seed)
+        return self._gen
+
+    def reset(self):
+        """Restart the bin-edge sequence (e.g. before re-running for exact repeatability)."""
+        self._gen = None
+
+    def __call__(self, scores, y, w=None):
+        bkg = (y == 0).float()
+        if w is not None:
+            bkg = bkg * w                      # weighted background counts
+        d1, d2 = scores[:, 0], scores[:, 1]
+        g = self._generator(scores.device)
+        b = torch.rand(2, generator=g, device=scores.device)
+        b = self.b_low + (self.b_high - self.b_low) * b
+        b1, b2 = b[0], b[1]
+
+        a1 = torch.sigmoid(self.k * (d1 - b1))
+        a2 = torch.sigmoid(self.k * (d2 - b2))
+        nA = (bkg * a1 * a2).sum()
+        nB = (bkg * a1 * (1 - a2)).sum()
+        nC = (bkg * (1 - a1) * a2).sum()
+        nD = (bkg * (1 - a1) * (1 - a2)).sum()
+
+        ratio = (nA * nD - nB * nC) / (nA * nD + nB * nC + EPS)
+        return ratio.abs() if self.use_abs else ratio
+
+
+class DisCoTotalLoss:
+    """Total loss with the DisCo and closure strengths set by target contribution ratios.
+
+    adaptive=True (experimental, not recommended): lambda_disco and lambda_closure are chosen so that
+        lambda_disco*L_DisCo     = r_disco   * lambda_bce * L_BCE
+        lambda_closure*L_closure = r_closure * lambda_bce * L_BCE     (r_closure = 1/10)
+    using exponential moving averages (EMA) of the three losses, which are only updated
+    during training. The lambdas are treated as constants (no gradient through them), and
+    validation uses the lambdas frozen from training.
+
+    adaptive=False (default in train): use the fixed lambda_disco / lambda_closure you pass in.
+    """
+
+    def __init__(self, lambda_bce=1.0, r_disco=0.01, r_closure=0.1, adaptive=True,
+                 lambda_disco=None, lambda_closure=None, ema=0.98, lam_max=1e5,
+                 b_low=0.1, b_high=0.9, seed=42):
+        self.lambda_bce, self.r_disco, self.r_closure = lambda_bce, r_disco, r_closure
+        self.adaptive = adaptive
+        self.lambda_disco, self.lambda_closure = lambda_disco, lambda_closure
+        self.ema, self.lam_max = ema, lam_max
+        self.avg = None                                  # EMA of (bce, disco, closure)
+        self.closure = ClosureLoss(b_low, b_high, seed=seed)
+        if not adaptive:
+            assert lambda_disco is not None and lambda_closure is not None, \
+                "adaptive=False needs lambda_disco and lambda_closure"
+
+    def _update_avg(self, vals):
+        if self.avg is None:
+            self.avg = list(vals)
+        else:
+            self.avg = [self.ema * a + (1 - self.ema) * v for a, v in zip(self.avg, vals)]
+
+    def _lambdas(self):
+        if not self.adaptive:
+            return self.lambda_disco, self.lambda_closure
+        a_bce, a_disco, a_clos = self.avg
+        lam_d = min(self.r_disco * self.lambda_bce * a_bce / (a_disco + EPS), self.lam_max)
+        lam_c = min(self.r_closure * self.lambda_bce * a_bce / (a_clos + EPS), self.lam_max)
+        return lam_d, lam_c
+
+    def __call__(self, scores, y, w=None, update=True):
+        l_bce = bce_loss(scores, y, w)
+        l_disco = disco_loss(scores, y, w)
+        l_clos = self.closure(scores, y, w)
+        vals = (l_bce.item(), l_disco.item(), l_clos.item())
+
+        if self.adaptive and (update or self.avg is None):
+            self._update_avg(vals)
+        lam_d, lam_c = self._lambdas()
+
+        total = self.lambda_bce * l_bce + lam_d * l_disco + lam_c * l_clos
+        denom = self.lambda_bce * vals[0] + EPS
+        return total, {"bce": vals[0], "disco": vals[1], "closure": vals[2],
+                       "lam_disco": lam_d, "lam_closure": lam_c,
+                       "ratio_disco": lam_d * vals[1] / denom,
+                       "ratio_closure": lam_c * vals[2] / denom}
+
+
+# --------------------------------------------------------------------------
+# Data split (stratified 60 / 20 / 20, seeded)
+# --------------------------------------------------------------------------
+def split_indices(y, seed=42, fracs=(0.6, 0.2, 0.2)):
+    """Stratified train/val/test split so signal and bkg fractions are the same in each."""
+    assert abs(sum(fracs) - 1.0) < 1e-6
+    y = np.asarray(y)
+    rng = np.random.default_rng(seed)
+    parts = {"train": [], "val": [], "test": []}
+    for cls in (0, 1):
+        idx = rng.permutation(np.where(y == cls)[0])
+        n_tr, n_va = int(fracs[0] * len(idx)), int(fracs[1] * len(idx))
+        parts["train"].append(idx[:n_tr])
+        parts["val"].append(idx[n_tr:n_tr + n_va])
+        parts["test"].append(idx[n_tr + n_va:])
+    return {k: torch.from_numpy(rng.permutation(np.concatenate(v))) for k, v in parts.items()}
+
+
+# --------------------------------------------------------------------------
+# Training (dynamic number of epochs with early stopping)
+# --------------------------------------------------------------------------
+def make_loader(X, y, w, batch_size, shuffle, seed):
+    g = torch.Generator()
+    g.manual_seed(seed)
+    ds = TensorDataset(X, y, w)
+    # drop_last for training keeps batches large (DisCo needs enough bkg per batch)
+    return DataLoader(ds, batch_size=batch_size, shuffle=shuffle, drop_last=shuffle,
+                      generator=g, worker_init_fn=seed_worker)
+
+
+def run_epoch(model, loader, loss_fn, device, optimizer=None):
+    train_mode = optimizer is not None
+    model.train(train_mode)
+    sums, n = {}, 0
+    with torch.set_grad_enabled(train_mode):
+        for xb, yb, wb in loader:
+            xb, yb, wb = xb.to(device), yb.to(device), wb.to(device)
+            scores = model(xb)
+            loss, parts = loss_fn(scores, yb, wb, update=train_mode)
+            if train_mode:
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+            parts = {"total": loss.item(), **parts}
+            for k, v in parts.items():
+                sums[k] = sums.get(k, 0.0) + v
+            n += 1
+    return {k: v / max(n, 1) for k, v in sums.items()}
+
+
+def train(X, y, w=None, seed=42, max_epochs=200, patience=15, min_delta=1e-4,
+          batch_size=4096, lr=1e-3, fracs=(0.6, 0.2, 0.2),
+          lambda_bce=1.0, lambda_disco=10.0, lambda_closure=1.0,
+          adaptive=False, r_disco=0.1, r_closure=0.01,
+          b_low=0.1, b_high=0.9, dropout=0.2, monitor="total",
+          ckpt_path="double_disco_best.pt"):
+    """Train with early stopping on the validation total loss.
+
+    Fixed loss strengths from Table 1 of the paper: lambda_bce=1, lambda_disco=10,
+    lambda_closure=1 (expected contributions lambda*L ~ 1, 0.1, 0.01 respectively).
+    The adaptive ratio mode (adaptive=True, r_disco / r_closure) is kept for experiments only.
+    `monitor` is the validation quantity for early stopping ("total" or "bce").
+
+    Training stops when the val loss has not improved by more than `min_delta` for
+    `patience` consecutive epochs (or at `max_epochs`). The best-epoch weights are restored.
+    Returns (model, history, data) where data holds the processed tensors and the split.
+    """
+    set_seed(seed)                      # must come BEFORE building the model
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    X = torch.as_tensor(X, dtype=torch.float32)
+    y = torch.as_tensor(y, dtype=torch.float32)
+    # negative-weight treatment + sig/bkg equalisation (once, on the full set)
+    w = torch.ones(len(X)) if w is None else preprocess_weights(y, w)
+
+    idx = split_indices(y.numpy(), seed, fracs)
+    for k, v in idx.items():
+        print(f"{k:5s}: {len(v):8d} events (sig {int((y[v] == 1).sum())}, bkg {int((y[v] == 0).sum())})")
+    train_loader = make_loader(X[idx["train"]], y[idx["train"]], w[idx["train"]], batch_size, True, seed)
+    val_loader = make_loader(X[idx["val"]], y[idx["val"]], w[idx["val"]], batch_size, False, seed)
+
+    model = DoubleDisCo(X.shape[1], dropout=dropout).to(device)
+    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    loss_fn = DisCoTotalLoss(lambda_bce, r_disco, r_closure, adaptive, lambda_disco,
+                             lambda_closure, b_low=b_low, b_high=b_high, seed=seed)
+
+    history = {"train": [], "val": []}
+    best_val, best_epoch, best_state, bad = float("inf"), 0, None, 0
+
+    for ep in range(1, max_epochs + 1):
+        tr = run_epoch(model, train_loader, loss_fn, device, opt)
+        va = run_epoch(model, val_loader, loss_fn, device)
+        history["train"].append(tr)
+        history["val"].append(va)
+        print(f"epoch {ep:3d} | train {tr['total']:.4f} (bce {tr['bce']:.4f} disco {tr['disco']:.5f} "
+              f"clos {tr['closure']:.4f}) | val {va['total']:.4f} (bce {va['bce']:.4f} "
+              f"disco {va['disco']:.5f} clos {va['closure']:.4f}) | contribution/BCE: "
+              f"disco {tr['ratio_disco']:.4f} clos {tr['ratio_closure']:.4f}")
+
+        if va[monitor] < best_val - min_delta:
+            best_val, best_epoch, bad = va[monitor], ep, 0
+            best_state = copy.deepcopy(model.state_dict())
+            torch.save({"state_dict": best_state, "n_features": X.shape[1], "epoch": ep}, ckpt_path)
+        else:
+            bad += 1
+            if bad >= patience:
+                print(f"Early stopping at epoch {ep} (best epoch {best_epoch}, val {best_val:.4f})")
+                break
+
+    model.load_state_dict(best_state)           # restore the best epoch
+    history["best_epoch"] = best_epoch
+    data = {"X": X, "y": y, "w": w, "idx": idx}
+    return model, history, data
+
+
+# --------------------------------------------------------------------------
+# Inference
+# --------------------------------------------------------------------------
+@torch.no_grad()
+def predict(model, X, batch_size=16384):
+    """Return numpy array (N, 2) = [DNN1, DNN2] scores. Uses eval mode (no dropout)."""
+    device = next(model.parameters()).device
+    model.eval()
+    X = torch.as_tensor(X, dtype=torch.float32)
+    out = [model(X[i:i + batch_size].to(device)).cpu() for i in range(0, len(X), batch_size)]
+    return torch.cat(out).numpy()
+
+
+# --------------------------------------------------------------------------
+# Plots
+# --------------------------------------------------------------------------
+def weighted_roc(y, score, w):
+    """Weighted ROC: returns fpr, tpr, auc (signal = positive class)."""
+    order = np.argsort(-score, kind="stable")
+    y, w = y[order], w[order]
+    tps = np.cumsum(w * (y == 1))
+    fps = np.cumsum(w * (y == 0))
+    tpr = np.concatenate([[0.0], tps / tps[-1]])
+    fpr = np.concatenate([[0.0], fps / fps[-1]])
+    auc = float(np.sum(np.diff(fpr) * (tpr[1:] + tpr[:-1]) / 2.0))
+    return fpr, tpr, auc
+
+
+def plot_losses(history, path="loss_curves.png"):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    ep = np.arange(1, len(history["train"]) + 1)
+    fig, axs = plt.subplots(2, 2, figsize=(11, 8), sharex=True)
+    for ax, key, title in zip(axs.ravel(), ["total", "bce", "disco", "closure"],
+                              ["Total loss", "BCE", "DisCo (dCorr$^2$)", "Closure"]):
+        ax.plot(ep, [h[key] for h in history["train"]], label="train")
+        ax.plot(ep, [h[key] for h in history["val"]], label="validation")
+        ax.axvline(history["best_epoch"], color="gray", ls="--", lw=1, label="best epoch")
+        ax.set_title(title)
+        ax.grid(alpha=0.3)
+    for ax in axs[1]:
+        ax.set_xlabel("epoch")
+    axs[0, 0].legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def plot_roc(preds, y, w, path="roc.png"):
+    """preds: dict split -> scores (N,2); y, w: dict split -> arrays. Test solid, train dashed."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.5, 6))
+    colors = {0: "tab:blue", 1: "tab:red"}
+    for split, ls in (("test", "-"), ("train", "--")):
+        for j, name in enumerate(["DNN1", "DNN2"]):
+            fpr, tpr, auc = weighted_roc(y[split], preds[split][:, j], w[split])
+            ax.plot(fpr, tpr, ls=ls, color=colors[j], label=f"{name} {split} (AUC = {auc:.4f})")
+    ax.plot([0, 1], [0, 1], color="gray", lw=0.8, ls=":")
+    ax.set_xlabel("Background efficiency (FPR)")
+    ax.set_ylabel("Signal efficiency (TPR)")
+    ax.set_title("ROC (weighted)")
+    ax.legend(loc="lower right")
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def plot_dnn_plane(scores, y, w, path="dnn1_dnn2_plane.png", bins=50):
+    """Weighted DNN1 vs DNN2 plane for signal and background (no ABCD boundaries)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LogNorm
+
+    fig, axs = plt.subplots(1, 2, figsize=(12, 5.2), sharex=True, sharey=True)
+    for ax, cls, title in zip(axs, (0, 1), ("Background", "Signal")):
+        m = y == cls
+        h, xe, ye = np.histogram2d(scores[m, 0], scores[m, 1], bins=bins,
+                                   range=[[0, 1], [0, 1]], weights=w[m])
+        h = np.ma.masked_less_equal(h, 0)
+        pc = ax.pcolormesh(xe, ye, h.T, norm=LogNorm(), cmap="viridis")
+        fig.colorbar(pc, ax=ax, label="weighted events")
+        ax.set_title(f"{title} (test set)")
+        ax.set_xlabel("DNN1 score")
+    axs[0].set_ylabel("DNN2 score")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def weighted_corr(a, b, w):
+    w = w / w.sum()
+    ma, mb = (w * a).sum(), (w * b).sum()
+    cov = (w * (a - ma) * (b - mb)).sum()
+    return cov / np.sqrt((w * (a - ma) ** 2).sum() * (w * (b - mb) ** 2).sum())
+
+
+if __name__ == "__main__":
+    SEED = 42
+    BKG_FILE = "bkg_resolved.pt"      # torch.save({"X", "w", "features"}, ...)
+    SIG_FILE = "sig_M35_resolved.pt"
+
+    bkg = torch.load(BKG_FILE)
+    sig = torch.load(SIG_FILE)
+    assert bkg["features"] == sig["features"], "signal/background feature order differs"
+    features = bkg["features"]
+
+    # labels: 0 = background, 1 = signal
+    X = torch.cat([bkg["X"], sig["X"]]).float()
+    y = torch.cat([torch.zeros(len(bkg["X"])), torch.ones(len(sig["X"]))])
+    w = torch.cat([bkg["w"], sig["w"]]).float()      # raw evt_wgt; train() preprocesses them
+    print(f"X {tuple(X.shape)} | bkg {len(bkg['X'])} | sig {len(sig['X'])} | {len(features)} features")
+
+    # 60 / 20 / 20 split, up to 200 epochs, stops when val loss stalls for 15 epochs.
+    # Fixed lambdas from the paper: lambda_bce=1, lambda_disco=10, lambda_closure=1.
+    model, history, data = train(X, y, w, seed=SEED, max_epochs=200, patience=30,
+                                 batch_size=4096)
+
+    # final model (best epoch) + metadata
+    torch.save({"state_dict": model.state_dict(), "features": features,
+                "n_features": X.shape[1], "best_epoch": history["best_epoch"]}, "double_disco.pt")
+
+    # ---- inference on every split (processed weights: neg-weight fix + sig/bkg equalised)
+    preds, ys, ws = {}, {}, {}
+    for split, idx in data["idx"].items():
+        preds[split] = predict(model, data["X"][idx])
+        ys[split] = data["y"][idx].numpy()
+        ws[split] = data["w"][idx].numpy()
+
+    plot_losses(history, "loss_curves.png")
+    plot_roc(preds, ys, ws, "roc.png")
+    plot_dnn_plane(preds["test"], ys["test"], ws["test"], "dnn1_dnn2_plane.png")
+
+    bk = ys["test"] == 0
+    print("test bkg weighted linear correlation(DNN1, DNN2):",
+          round(float(weighted_corr(preds["test"][bk, 0], preds["test"][bk, 1], ws["test"][bk])), 4))
+    for j, name in enumerate(["DNN1", "DNN2"]):
+        print(f"{name} test AUC:", round(weighted_roc(ys["test"], preds["test"][:, j], ws["test"])[2], 4))
+    print("Saved: loss_curves.png, roc.png, dnn1_dnn2_plane.png, double_disco.pt")
