@@ -41,7 +41,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, TensorDataset
 
-N_FEATURES = 74
+N_FEATURES = 19
 N_HIDDEN = 200
 EPS = 1e-8
 
