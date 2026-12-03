@@ -161,7 +161,7 @@ def distance_corr_sq(x, y, w=None):
     dcov_xx = (ww * A * A).sum()
     dcov_yy = (ww * B * B).sum()
     return dcov_xy / (torch.sqrt(dcov_xx * dcov_yy) + EPS)
-
+ 
 
 def disco_loss(scores, y, w=None):
     """Decorrelate s1 and s2 on background events only (weighted)."""
@@ -304,7 +304,7 @@ class DisCoTotalLoss:
 
 
 class MDMMLoss:
-    """Constrained training with the `mdmm` package (crowsonkb/mdmm, pip install mdmm).
+    """Constrained training with the `mdmm` package (crowsonkb/mdmm).
 
         minimise  lambda_bce * L_BCE
         s.t.      L_DisCo   <= eps_disco        (mdmm.MaxConstraint, with slack variable)
