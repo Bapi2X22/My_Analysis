@@ -40,11 +40,24 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, TensorDataset
+import argparse
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.colors import TwoSlopeNorm
+from matplotlib.colors import LogNorm
 
 N_FEATURES = 19
 N_HIDDEN = 200
 EPS = 1e-8
 
+output_dir = os.environ.get(
+    "DNN_OUTPUT_DIR",
+    os.path.join(os.getcwd(), "Model_output")
+)
+
+# output_dir = "/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Model_output/"
+os.makedirs(output_dir, exist_ok=True)
 
 # --------------------------------------------------------------------------
 # Event weights: negative-weight treatment + signal/background equalisation
@@ -185,7 +198,9 @@ def closure_from_edges(d1, d2, bw, b1, b2, k=100.0):
     nB = (bw * a1 * (1 - a2)).sum()
     nC = (bw * (1 - a1) * a2).sum()
     nD = (bw * (1 - a1) * (1 - a2)).sum()
-    return (nA * nD - nB * nC) / (nA * nD + nB * nC + EPS)
+    r = (nA * nD - nB * nC) / (nA * nD + nB * nC + EPS)
+    return torch.atanh(r.clamp(-0.99, 0.99)) 
+    # return (nA * nD - nB * nC) / (nA * nD + nB * nC + EPS)
 
 
 class ClosureLoss:
@@ -206,7 +221,7 @@ class ClosureLoss:
     """
 
     def __init__(self, b_low=0.1, b_high=0.9, steepness=100.0, use_abs=True, seed=42,
-                 edge_mode="quantile", q_low=0.2, q_high=0.8, n_pairs=4):
+                 edge_mode="quantile", q_low=0.5, q_high=0.97, n_pairs=4):
         self.b_low, self.b_high = b_low, b_high
         self.q_low, self.q_high = q_low, q_high
         self.k, self.use_abs, self.seed = steepness, use_abs, seed
@@ -440,12 +455,12 @@ def run_epoch(model, loader, loss_fn, device, optimizer=None):
     return {k: v / max(n, 1) for k, v in sums.items()}
 
 
-def train(X, y, w=None, seed=42, max_epochs=300, patience=30, min_epochs=30, min_delta=1e-4,
+def train(X, y, w=None, seed=42, max_epochs=300, patience=50, min_epochs=30, min_delta=1e-4,
           batch_size=2048, lr=1e-3, fracs=(0.6, 0.2, 0.2),
           lambda_bce=1.0, lambda_disco=10.0, lambda_closure=1.0,
           adaptive=False, r_disco=0.1, r_closure=0.01,
-          method="mdmm", eps_disco=0.01, eps_closure=0.1,
-          scale_disco=None, scale_closure=None, damping_disco=None, damping_closure=None,
+          method="mdmm", eps_disco=0.01, eps_closure=0.05,
+          scale_disco=None, scale_closure=None, damping_disco=5.0, damping_closure=5.0,
           lambda_lr=0.05, closure_kw=None,
           b_low=0.1, b_high=0.9, dropout=0.2, monitor="auto",
           ckpt_path="double_disco_best_mdmm.pt"):
@@ -547,7 +562,7 @@ def predict(model, X, batch_size=16384):
 
 
 @torch.no_grad()
-def evaluate_constraints(model, X, y, w, max_bkg=4000, grid=(0.3, 0.5, 0.7), k=100.0):
+def evaluate_constraints(model, X, y, w, max_bkg=12000, grid=(0.5, 0.7, 0.9, 0.95), k=100.0):
     """Deterministic constraint values on a whole set (used for monitoring / early stopping).
 
     DisCo: distance correlation of (DNN1, DNN2) on (up to max_bkg) background events.
@@ -582,9 +597,6 @@ def weighted_roc(y, score, w):
 
 
 def plot_losses(history, path="loss_curves.png"):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
 
     ep = np.arange(1, len(history["train"]) + 1)
     fig, axs = plt.subplots(2, 2, figsize=(11, 8), sharex=True)
@@ -605,9 +617,6 @@ def plot_losses(history, path="loss_curves.png"):
 
 def plot_multipliers(history, path="multipliers.png", eps=None):
     """Lagrange multipliers (MDMM) and constraint values per epoch."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
 
     ep = np.arange(1, len(history["train"]) + 1)
     fig, axs = plt.subplots(1, 3, figsize=(15, 4))
@@ -628,9 +637,6 @@ def plot_multipliers(history, path="multipliers.png", eps=None):
 
 def plot_roc(preds, y, w, path="roc.png"):
     """preds: dict split -> scores (N,2); y, w: dict split -> arrays. Test solid, train dashed."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(6.5, 6))
     colors = {0: "tab:blue", 1: "tab:red"}
@@ -651,10 +657,6 @@ def plot_roc(preds, y, w, path="roc.png"):
 
 def plot_dnn_plane(scores, y, w, path="dnn1_dnn2_plane.png", bins=50):
     """Weighted DNN1 vs DNN2 plane for signal and background (no ABCD boundaries)."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.colors import LogNorm
 
     fig, axs = plt.subplots(1, 2, figsize=(12, 5.2), sharex=True, sharey=True)
     for ax, cls, title in zip(axs, (0, 1), ("Background", "Signal")):
@@ -671,6 +673,53 @@ def plot_dnn_plane(scores, y, w, path="dnn1_dnn2_plane.png", bins=50):
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
+def plot_closure_scan(scores, y, w, grid=None, cls=0, path="closure_scan.png"):
+    """
+    Scan ABCD cut pairs (cx on DNN1, cy on DNN2) and map the closure D_obs / (B*C/A).
+    Left : closure ratio (1 = perfect)
+    Right: non-closure significance (D - D_pred) / sqrt(eD^2 + eDpred^2)
+    Cells where any of A, B, C, D is empty are masked.
+    """
+
+    if grid is None:
+        grid = np.linspace(0.3, 0.95, 14)
+    m = y == cls
+    x1, x2, ww = scores[m, 0], scores[m, 1], w[m]
+    w2 = ww**2
+    n = len(grid)
+    ratio = np.full((n, n), np.nan)
+    signif = np.full((n, n), np.nan)
+
+    for i, cx in enumerate(grid):
+        for j, cy in enumerate(grid):
+            lo1, lo2 = x1 < cx, x2 < cy
+            regs = {"A": lo1 & lo2, "B": ~lo1 & lo2, "C": lo1 & ~lo2, "D": ~lo1 & ~lo2}
+            N = {k: ww[s].sum() for k, s in regs.items()}
+            E = {k: np.sqrt(w2[s].sum()) for k, s in regs.items()}
+            if min(N.values()) <= 0:
+                continue
+            Dp = N["B"] * N["C"] / N["A"]
+            eDp = Dp * np.sqrt((E["B"]/N["B"])**2 + (E["C"]/N["C"])**2 + (E["A"]/N["A"])**2)
+            ratio[i, j] = N["D"] / Dp
+            signif[i, j] = (N["D"] - Dp) / np.hypot(E["D"], eDp)
+
+    fig, axs = plt.subplots(1, 2, figsize=(12.5, 5.4), sharex=True, sharey=True)
+    pc0 = axs[0].pcolormesh(grid, grid, np.ma.masked_invalid(ratio).T, shading="nearest",
+                            cmap="RdBu_r", norm=TwoSlopeNorm(vcenter=1.0, vmin=0.7, vmax=1.3))
+    fig.colorbar(pc0, ax=axs[0], label="D_obs / D_pred")
+    axs[0].set_title("ABCD closure vs cuts")
+    pc1 = axs[1].pcolormesh(grid, grid, np.ma.masked_invalid(signif).T, shading="nearest",
+                            cmap="RdBu_r", norm=TwoSlopeNorm(vcenter=0.0, vmin=-3, vmax=3))
+    fig.colorbar(pc1, ax=axs[1], label="(D_obs − D_pred) / σ")
+    axs[1].set_title("Non-closure significance")
+    for ax in axs:
+        ax.set_xlabel("DNN1 cut")
+    axs[0].set_ylabel("DNN2 cut")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return grid, ratio, signif
+
 
 def weighted_corr(a, b, w):
     w = w / w.sum()
@@ -680,9 +729,22 @@ def weighted_corr(a, b, w):
 
 
 if __name__ == "__main__":
-    SEED = 42
-    BKG_FILE = "bkg_resolved.pt"      # torch.save({"X", "w", "features"}, ...)
-    SIG_FILE = "sig_M35_resolved.pt"
+    argparse = argparse.ArgumentParser()
+    argparse.add_argument("--method", type=str, default="mdmm", choices=["mdmm", "fixed"],
+                          help="training method: mdmm (default) or fixed weighted sum")
+    argparse.add_argument("--max_epochs", type=int, default=800, help="max epochs (default 500)")
+    argparse.add_argument("--patience", type=int, default=50, help="early stopping patience (default 50)")
+    argparse.add_argument("--batch_size", type=int, default=4096, help="batch size (default 4096)")
+    argparse.add_argument("--seed", type=int, default=42, help="random seed (default 42)")
+    argparse.add_argument("--eps_disco", type=float, default=0.01, help="DisCo constraint (default 0.01)")
+    argparse.add_argument("--eps_closure", type=float, default=0.05, help="Closure constraint (default 0.05)")
+    argparse.add_argument("--model_ext", type=str, default="v0", help="model filename extension (default v0)")
+    args = argparse.parse_args()
+    model_dir = os.path.join(output_dir, f"double_disco_{args.method}_{args.model_ext}")
+    os.makedirs(model_dir, exist_ok=True)
+    SEED = args.seed
+    BKG_FILE = "Torch_Input/bkg_Resolved_parametric.pt"      # torch.save({"X", "w", "features"}, ...)
+    SIG_FILE = "Torch_Input/sig_Resolved_parametric.pt"
 
     bkg = torch.load(BKG_FILE)
     sig = torch.load(SIG_FILE)
@@ -698,13 +760,14 @@ if __name__ == "__main__":
     # 60 / 20 / 20 split, up to 200 epochs, stops when val loss stalls for 15 epochs.
     # method="mdmm" (default): min BCE s.t. dCorr^2 <= eps_disco, closure <= eps_closure.
     # Use method="fixed" for the paper's weighted sum (lambda_bce=1, lambda_disco=10, lambda_closure=1).
-    method = "mdmm"  # or "fixed" for the weighted sum
-    model, history, data = train(X, y, w, seed=SEED, max_epochs=300, patience=30,
-                                 batch_size=2048, method = method)
+    method = args.method  # or "fixed" for the weighted sum
+    model, history, data = train(X, y, w, seed=SEED, max_epochs=args.max_epochs, patience=args.patience,
+                                 batch_size=args.batch_size, method = method, eps_disco=args.eps_disco, eps_closure=args.eps_closure,
+                                 ckpt_path=os.path.join(model_dir, f"double_disco_best_{method}.pt"))
 
     # final model (best epoch) + metadata
     torch.save({"state_dict": model.state_dict(), "features": features,
-                "n_features": X.shape[1], "best_epoch": history["best_epoch"]}, "double_disco_mdmm.pt")
+                "n_features": X.shape[1], "best_epoch": history["best_epoch"]}, model_dir + "/double_disco.pt")
 
     # ---- inference on every split (processed weights: neg-weight fix + sig/bkg equalised)
     preds, ys, ws = {}, {}, {}
@@ -719,15 +782,17 @@ if __name__ == "__main__":
     # plot_dnn_plane(preds["test"], ys["test"], ws["test"], "dnn1_dnn2_plane.png")
 
     if method == "mdmm":
-        plot_losses(history, "loss_curves_mdmm.png")
-        plot_multipliers(history, "multipliers_mdmm.png", eps={"disco": 0.01, "closure": 0.1})
-        plot_roc(preds, ys, ws, "roc_mdmm.png")
-        plot_dnn_plane(preds["test"], ys["test"], ws["test"], "dnn1_dnn2_plane_mdmm.png")
+        plot_losses(history, os.path.join(model_dir, "loss_curves_mdmm.png"))
+        plot_multipliers(history, os.path.join(model_dir, "multipliers_mdmm.png"), eps={"disco": args.eps_disco, "closure": args.eps_closure})
+        plot_roc(preds, ys, ws, os.path.join(model_dir, "roc_mdmm.png"))
+        plot_dnn_plane(preds["test"], ys["test"], ws["test"], os.path.join(model_dir, "dnn1_dnn2_plane_mdmm.png"))
+        plot_closure_scan(preds["test"], ys["test"], ws["test"], grid = np.linspace(0.1, 0.9, 10), path=os.path.join(model_dir, "closure_scan_mdmm.png"))
     else:
-        plot_losses(history, "loss_curves_fixed.png")
-        plot_multipliers(history, "multipliers_fixed.png")
-        plot_roc(preds, ys, ws, "roc_fixed.png")
-        plot_dnn_plane(preds["test"], ys["test"], ws["test"], "dnn1_dnn2_plane_fixed.png")
+        plot_losses(history, os.path.join(model_dir, "loss_curves_fixed.png"))
+        plot_multipliers(history, os.path.join(model_dir, "multipliers_fixed.png"), eps={"disco": args.eps_disco, "closure": args.eps_closure})
+        plot_roc(preds, ys, ws, os.path.join(model_dir, "roc_fixed.png"))
+        plot_dnn_plane(preds["test"], ys["test"], ws["test"], os.path.join(model_dir, "dnn1_dnn2_plane_fixed.png"))
+        plot_closure_scan(preds["test"], ys["test"], ws["test"], grid = np.linspace(0.1, 0.9, 10), path=os.path.join(model_dir, "closure_scan_fixed.png"))
 
     bk = ys["test"] == 0
     print("test bkg weighted linear correlation(DNN1, DNN2):",

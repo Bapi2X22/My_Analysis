@@ -1,0 +1,39 @@
+executable = /eos/user/b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/run_training.sh
+
+arguments = $(ARGS)
+
+output = DNN_Training.$(ClusterId).$(ProcId).out
+error  = DNN_Training.$(ClusterId).$(ProcId).err
+log    = condor_DNN_Training/DNN_Training.$(ClusterId).log
+
+output_destination = root://eosuser.cern.ch//eos/user/b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/condor_logs/DNN_Training
+
+getenv = True
+use_x509userproxy = true
+
+request_cpus = 4
+request_memory = 16384
+request_disk = 20000
+
++JobFlavour = "workday"
+
++DNNTraining = "DisCo_DNN"
+
+on_exit_remove = (ExitBySignal == False) && (ExitCode == 0)
+on_exit_hold = (ExitBySignal == True) || (ExitCode != 0)
+
+periodic_hold = (JobStatus == 7) && ((CurrentTime - EnteredCurrentStatus) > 300)
+periodic_hold_reason = "Job stuck suspended >5m"
+
+periodic_release = (JobStatus == 5) && ((CurrentTime - EnteredCurrentStatus) > 60)
+
+max_retries = 3
+
+requirements = Machine =!= LastRemoteHost
+
+should_transfer_files = YES
+when_to_transfer_output = ON_EXIT
+
+transfer_input_files = /eos/home-b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Disco_NN_MDMM_v2.py,/eos/home-b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Torch_Input,/eos/home-b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/mdmm
+
+queue ARGS from condor_DNN_Training/arguments.txt

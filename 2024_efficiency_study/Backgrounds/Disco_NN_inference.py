@@ -44,8 +44,8 @@ from disco_inference import scores_from_events
 # --------------------------------------------------
 # Configuration
 # --------------------------------------------------
-MODEL_FILE = "../DisCo_DNN/double_disco_mdmm.pt"
-CUT1, CUT2 = 0.7, 0.7                     # DNN1 and DNN2 thresholds
+MODEL_FILE = "/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Model_output/Model_disc0p05clos0p2damp5_resolved_parametric_condor/double_disco_mdmm_Model_disc0p05clos0p2damp5_resolved_parametric_condor/double_disco.pt"
+                    # DNN1 and DNN2 thresholds
 BLIND_SR = True                           # do not draw / quote data in region A
 
 # SIG_FILE = "../DisCo_DNN/sig_M35_resolved.pt"
@@ -60,7 +60,10 @@ CATEGORY = "Resolved"
 OUT_SIGNAL = "signal_scored_DNN.parquet"
 OUT_BKG = "background_scored_DNN.parquet"
 OUT_DATA = "data_scored_DNN.parquet"
-PLOT_DIR = "/eos/user/b/bbapi/www/Analysis_plots/DisCO_DNN/DNN_plots/"
+# PLOT_DIR = "/eos/user/b/bbapi/www/Analysis_plots/DisCO_DNN/DNN_plots/"
+
+PLOT_DIR_BASE = "/eos/user/b/bbapi/www/Analysis_plots/DisCO_DNN/DNN_plots_param/"
+PLOT_DIR = PLOT_DIR_BASE            # reassigned per mass point in main()
 
 LUMI = 109.0                              # fb^-1 (= 109/3, matches the 1/3 data sample)
 SIGNAL_XSEC = 1.457 * 0.01                # pb: WH x BR(H -> AA -> bbgg)
@@ -156,12 +159,12 @@ PLOT_CONFIG = {
     },
     "first_jet_B": {
         "range": (0.0, 1.0),
-        "nbins": 40,
+        "nbins": 20,
         "xlabel": "Leading b-Jet B-tag score",
     },
     "second_jet_B": {
         "range": (0.0, 1.0),
-        "nbins": 40,
+        "nbins": 20,
         "xlabel": "Subleading b-Jet B-tag score",
     },
     "Njets": {
@@ -193,16 +196,16 @@ PLOT_CONFIG = {
     },
     "pholead_mvaID": {
         "range": (-1.0, 1.0),
-        "nbins": 40,
+        "nbins": 20,
         "xlabel": "Leading photon MVA ID",
     },
     "phosublead_mvaID": {
         "range": (-1.0, 1.0),
-        "nbins": 40,
+        "nbins": 20,
         "xlabel": "Subleading photon MVA ID",
     },
 
-    # Angular variables
+    # Angular variables 
     "delphi_gg": {
         "range": (0.0, 3.2),
         "nbins": 32,
@@ -265,6 +268,11 @@ PLOT_CONFIG = {
         "range": (0.0, 200.0),
         "nbins": 40,
         "xlabel": "Subleading b-Jet p_{T} [GeV]",
+    },
+    "CMS_hgg_mass": {
+        "range": (10, 70),
+        "nbins": 40,
+        "xlabel": "Diphoton invariant mass (m_{#gamma#gamma}) [GeV]",
     }
 }
 
@@ -314,13 +322,19 @@ def load_selected_data(files, selected_indices, columns):
 # --------------------------------------------------
 # Scores, regions, physical weights
 # --------------------------------------------------
-def add_scores(df, model, features):
+# def add_scores(df, model, features):
+#     s = scores_from_events(df, model, features)
+#     df["DNN1"], df["DNN2"] = s[:, 0], s[:, 1]
+#     return df
+
+def add_scores(df, model, features, mass=None):
+    if mass is not None:
+        df["mass_point"] = float(mass)       # same value for every event
     s = scores_from_events(df, model, features)
     df["DNN1"], df["DNN2"] = s[:, 0], s[:, 1]
     return df
 
-
-def add_regions(df, t1=CUT1, t2=CUT2):
+def add_regions(df, t1, t2):
     s1, s2 = df["DNN1"].to_numpy(), df["DNN2"].to_numpy()
     ok = np.isfinite(s1) & np.isfinite(s2)
     region = np.where(s1 >= t1, np.where(s2 >= t2, "A", "B"), np.where(s2 >= t2, "C", "D"))
@@ -375,7 +389,7 @@ def print_yield_table(rows, title):
         print(f"{name:28s}{cells}")
 
 
-def abcd_report(df_sig, df_bkg, df_data, out_csv):
+def abcd_report(df_sig, df_bkg, df_data, out_csv, CUT1, CUT2):
     rows = {}
     for gname in GROUPS:
         rows[gname.replace("$\\gamma$", "g").replace("$\\bar{t}\\gamma$", "ttbar g")] = \
@@ -426,7 +440,50 @@ def abcd_report(df_sig, df_bkg, df_data, out_csv):
                      **{f"err_{r}": Y[r][1] for r in REGIONS}})
     pd.DataFrame(recs).to_csv(out_csv, index=False)
     print(f"\nSaved yield table: {out_csv}")
+    return {"closure": cl, "Y_bkg": Y_bkg, "Y_sig": Y_sig, "Y_data": Y_data}
 
+
+
+def asimov_Z(s, b, sb=0.0):
+    """Asimov significance with background uncertainty sb (Cowan et al.)."""
+    if s <= 0 or b <= 0:
+        return 0.0
+    if sb <= 0:
+        return np.sqrt(2 * ((s + b) * np.log(1 + s / b) - s))
+    v = sb ** 2
+    t1 = (s + b) * np.log((s + b) * (b + v) / (b ** 2 + (s + b) * v))
+    t2 = (b ** 2 / v) * np.log(1 + v * s / (b * (b + v)))
+    return np.sqrt(max(2 * (t1 - t2), 0.0))
+
+
+def _yields(d, t1, t2):
+    s1, s2, w = d["DNN1"].to_numpy(), d["DNN2"].to_numpy(), d["w_phys"].to_numpy(float)
+    ok = np.isfinite(s1) & np.isfinite(s2)
+    m = {"A": (s1 >= t1) & (s2 >= t2), "B": (s1 >= t1) & (s2 < t2),
+         "C": (s1 < t1) & (s2 >= t2),  "D": (s1 < t1) & (s2 < t2)}
+    return {r: (w[ok & k].sum(), np.sqrt((w[ok & k] ** 2).sum()), int((ok & k).sum()))
+            for r, k in m.items()}
+
+
+def scan_cuts(df_sig_m, df_bkg, grid=np.arange(0.50, 0.96, 0.05),
+              min_raw=20, max_contam=0.10):
+    rows = []
+    for t1 in grid:
+        for t2 in grid:
+            Yb, Ys = _yields(df_bkg, t1, t2), _yields(df_sig_m, t1, t2)
+            (A, sA, _), (B, sB, nB), (C, sC, nC), (D, sD, nD) = (Yb[r] for r in REGIONS)
+            if min(nB, nC, nD) < min_raw or min(B, C, D) <= 0:
+                continue
+            contam = max(Ys[r][0] / Yb[r][0] for r in "BCD")
+            if contam > max_contam:
+                continue
+            pred = B * C / D
+            s_pred = pred * np.sqrt((sB / B) ** 2 + (sC / C) ** 2 + (sD / D) ** 2)
+            sigma_b = np.hypot(s_pred, A - pred)          # stat + non-closure
+            rows.append({"t1": t1, "t2": t2, "S_A": Ys["A"][0], "pred_A": pred,
+                         "MC_A": A, "nonclosure": (A - pred) / pred, "contam": contam,
+                         "Z": asimov_Z(Ys["A"][0], pred, sigma_b)})
+    return pd.DataFrame(rows).sort_values("Z", ascending=False)
 
 # --------------------------------------------------
 # Plotting helpers
@@ -524,7 +581,7 @@ def stacked_plot(fname, obs, xlabel, bins, bkg, sigs, data, cut=None,
                           list(GROUPS), LUMI, cut=cut, region_label=region_label,
                           overflow=overflow, logy=logy)
 
-def plot_plane(df_bkg, df_sig, fname, bins=40):
+def plot_plane(df_bkg, df_sig, fname, CUT1, CUT2, bins=40):
     """DNN1 vs DNN2 plane for background and each plotted signal mass, with the cuts."""
     panels = [("Background", df_bkg)] + [
         (f"Signal $m_A$ = {m} GeV", df_sig[np.isclose(df_sig["mass_point"], m)])
@@ -583,11 +640,11 @@ def plot_roc(df_sig, df_bkg, fname):
     plt.close(fig)
 
 
-def make_all_plots(df_sig, df_bkg, df_data, variables):
+def make_all_plots(df_sig, df_bkg, df_data, variables, CUT1, CUT2):
     os.makedirs(PLOT_DIR, exist_ok=True)
     sigs_all = {m: df_sig[np.isclose(df_sig["mass_point"], m)] for m in PLOT_MASSES}
 
-    plot_plane(df_bkg, df_sig, PLOT_DIR + "DNN1_vs_DNN2_plane")
+    plot_plane(df_bkg, df_sig, PLOT_DIR + "DNN1_vs_DNN2_plane", CUT1=CUT1, CUT2=CUT2)
     plot_roc(df_sig, df_bkg, PLOT_DIR + "ROC_DNN")
 
     # 1D score distributions (all events); data only outside the blinded signal region
@@ -622,39 +679,119 @@ def make_all_plots(df_sig, df_bkg, df_data, variables):
 # --------------------------------------------------
 # Main
 # --------------------------------------------------
+# def main():
+#     from disco_inference import load_model
+
+#     model, features = load_model(MODEL_FILE)
+#     print(f"Loaded {MODEL_FILE}; {len(features)} input features")
+
+#     extra = ["weight", "evt_wgt", "CMS_hgg_mass"]
+#     print("Loading signal...")
+#     df_sig = load_rntuple(SIG_FILE, features + extra + ["mass_point"])
+#     print("Loading background...")
+#     df_bkg = load_rntuple(BKG_FILE, features + extra + ["process_id"])
+#     print("Loading data...")
+#     files = get_data_files()
+#     idx = get_random_indices(files, fraction=fraction, seed=12345)
+#     df_data = load_selected_data(files, idx, features + ["mass"])
+#     df_data = df_data.rename(columns={"mass": "CMS_hgg_mass"})
+
+#     for name, df in (("signal", df_sig), ("background", df_bkg), ("data", df_data)):
+#         add_scores(df, model, features)
+#         add_regions(df)
+#         print(f"{name}: {len(df)} events, region counts: "
+#               f"{df['region'].value_counts().sort_index().to_dict()}")
+
+#     add_physical_weights(df_sig, df_bkg, df_data)
+#     df_sig.to_parquet(OUT_SIGNAL, index=False)
+#     df_bkg.to_parquet(OUT_BKG, index=False)
+#     df_data.to_parquet(OUT_DATA, index=False)
+
+#     os.makedirs(PLOT_DIR, exist_ok=True)
+#     abcd_report(df_sig, df_bkg, df_data, PLOT_DIR + "ABCD_yields.csv")
+#     make_all_plots(df_sig, df_bkg, df_data, features + ["CMS_hgg_mass"])
+#     # make_all_plots(df_sig, df_bkg, df_data, features)
+#     print("Inference and ABCD analysis completed!")
+
+
 def main():
+    global PLOT_DIR, PLOT_MASSES, MASS_COLORS, CUT1, CUT2 
     from disco_inference import load_model
 
     model, features = load_model(MODEL_FILE)
     print(f"Loaded {MODEL_FILE}; {len(features)} input features")
+    assert "mass_point" in features, "model is not parametric"
+    base_feats = [f for f in features if f != "mass_point"]
 
     extra = ["weight", "evt_wgt", "CMS_hgg_mass"]
     print("Loading signal...")
-    df_sig = load_rntuple(SIG_FILE, features + extra + ["mass_point"])
+    df_sig = load_rntuple(SIG_FILE, base_feats + extra + ["mass_point"])
     print("Loading background...")
-    df_bkg = load_rntuple(BKG_FILE, features + extra + ["process_id"])
+    df_bkg = load_rntuple(BKG_FILE, base_feats + extra + ["process_id"])
     print("Loading data...")
     files = get_data_files()
     idx = get_random_indices(files, fraction=fraction, seed=12345)
-    df_data = load_selected_data(files, idx, features + ["mass"])
+    df_data = load_selected_data(files, idx, base_feats + ["mass"])
     df_data = df_data.rename(columns={"mass": "CMS_hgg_mass"})
 
-    for name, df in (("signal", df_sig), ("background", df_bkg), ("data", df_data)):
-        add_scores(df, model, features)
-        add_regions(df)
-        print(f"{name}: {len(df)} events, region counts: "
-              f"{df['region'].value_counts().sort_index().to_dict()}")
+    # placeholder so the column exists; overwritten for every hypothesis below
+    df_bkg["mass_point"] = 0.0
+    df_data["mass_point"] = 0.0
 
     add_physical_weights(df_sig, df_bkg, df_data)
-    df_sig.to_parquet(OUT_SIGNAL, index=False)
-    df_bkg.to_parquet(OUT_BKG, index=False)
-    df_data.to_parquet(OUT_DATA, index=False)
 
-    os.makedirs(PLOT_DIR, exist_ok=True)
-    abcd_report(df_sig, df_bkg, df_data, PLOT_DIR + "ABCD_yields.csv")
-    make_all_plots(df_sig, df_bkg, df_data, features + ["CMS_hgg_mass"])
-    print("Inference and ABCD analysis completed!")
+    # signal: each event scored once with its own mass_point
+    add_scores(df_sig, model, features)
 
+    # masses = np.unique(df_sig["mass_point"].to_numpy())        # the 11 signal mass points
+    masses = np.array([12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60])   # for testing
+    print("Mass points:", masses)
+    summary = []
+
+    for m in masses:
+        mtag = f"M{int(round(m))}"
+        print(f"\n{'=' * 60}\n  Hypothesis m_A = {m:g} GeV\n{'=' * 60}")
+
+        # background + data: mass_point fixed to m
+        for df in (df_bkg, df_data):
+            add_scores(df, model, features, mass=m)
+
+        df_sig_m = df_sig[np.isclose(df_sig["mass_point"], m)]
+
+        # per-mass outputs
+        PLOT_DIR = f"{PLOT_DIR_BASE}{mtag}/"
+        PLOT_MASSES, MASS_COLORS = [m], {m: "tab:orange"}
+        os.makedirs(PLOT_DIR, exist_ok=True)
+
+        scan = scan_cuts(df_sig_m, df_bkg)
+        scan.to_csv(PLOT_DIR + "cut_scan.csv", index=False)     # after PLOT_DIR is set
+        best = scan.iloc[0]
+        CUT1, CUT2 = float(best.t1), float(best.t2)
+        for df in (df_bkg, df_data, df_sig):
+            add_regions(df, CUT1, CUT2)                          # must pass cuts explicitly
+        df_sig_m = df_sig[np.isclose(df_sig["mass_point"], m)]   # re-take after regions changed
+
+        df_sig_m.to_parquet(f"signal_scored_DNN_{mtag}.parquet", index=False)
+        df_bkg.to_parquet(f"background_scored_DNN_{mtag}.parquet", index=False)
+        df_data.to_parquet(f"data_scored_DNN_{mtag}.parquet", index=False)
+
+        res = abcd_report(df_sig_m, df_bkg, df_data, PLOT_DIR + "ABCD_yields.csv", CUT1, CUT2)
+        make_all_plots(df_sig_m, df_bkg, df_data, features + ["CMS_hgg_mass"], CUT1, CUT2)
+
+        cl = res["closure"] or {}
+        Ys, Yb = res["Y_sig"][int(round(m))], res["Y_bkg"]
+        summary.append({
+            "mass": m,
+            "S_A": Ys["A"][0], "B_A_MC": Yb["A"][0],
+            "S_over_sqrtB": Ys["A"][0] / np.sqrt(Yb["A"][0]) if Yb["A"][0] > 0 else np.nan,
+            "pred_A": cl.get("pred", np.nan),
+            "nonclosure": cl.get("nonclosure", np.nan),
+            "pull": cl.get("pull", np.nan),
+        })
+
+    pd.DataFrame(summary).to_csv(PLOT_DIR_BASE + "summary_all_masses.csv", index=False)
+    print(pd.DataFrame(summary).to_string(index=False))
+    print("Parametric inference and ABCD analysis completed!")
 
 if __name__ == "__main__":
     main()

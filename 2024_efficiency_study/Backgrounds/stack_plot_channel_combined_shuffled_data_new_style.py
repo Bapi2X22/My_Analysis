@@ -13,7 +13,7 @@ ROOT.gROOT.ForceStyle()
 # Plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check/Before_BDT/"
 # Plot_dir_BDT = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check/After_BDT/"
 
-plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_pBDT/After_allCorr_random_sig_old/"
+plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_pBDT/After_allCorr_random_sig_minus_prob_flow/"
 
 # Plot_dir = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_without_DY/Before_BDT/"
 # Plot_dir_BDT = "/eos/user/b/bbapi/www/Analysis_plots/BDT/variables_check_without_DY/After_BDT/"
@@ -447,7 +447,8 @@ plot_config = {
 bkg_base = (
     "/eos/user/b/bbapi/"
     "My_Analysis/2024_efficiency_study/"
-    "Backgrounds/NTuples_2024_BKG_rem_corr_minus_prob/merged"
+    # "Backgrounds/NTuples_2024_BKG_rem_corr_minus_prob/merged"
+    "Backgrounds/NTuples_2024_BKG_rem_corr_minus_prob_flow/merged"
     # "Backgrounds/NTuples_2024_BKG_rem_corr/merged"
 )
 

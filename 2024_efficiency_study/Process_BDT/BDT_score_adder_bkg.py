@@ -12,7 +12,11 @@ import pyarrow.parquet as pq
 # Load trained model
 # =========================================================
 
-with open("trained_model.pkl", "rb") as f:
+with open(
+    "Model_output/BDT_reference_model_equalized_weight_291126_v5/"
+    "BDT_reference_model_equalized_weight_291126_v5.pkl",
+    "rb"
+) as f:
     modelDict = pickle.load(f)
 
 model = modelDict["xgbModel"]
@@ -26,12 +30,12 @@ inputVars = [
     "leppt","lepeta",
     "first_jet_eta","second_jet_eta",
     "pT1_by_mbb","pT2_by_mbb",
-    "n_bJets",
+    "Njets",
     "pholead_eta","phosublead_eta",
     "first_jet_B","second_jet_B",
     "pholead_mvaID","phosublead_mvaID",
     "pT1_by_mgg","pT2_by_mgg",
-    "delphi_gg","delphi_bb","delphi_bbgg",
+    "delphi_gg","delphi_bb","delphi_bbgg", "delphi_ggMET_Puppi",
     "mass_point"
 ]
 
@@ -39,13 +43,20 @@ inputVars = [
 # Base directory containing ALL background datasets
 # =========================================================
 
-base_dir = "/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/Backgrounds/NTuples_BKG_2024_HDNA_presel_official_full"
+base_dir = "/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/Backgrounds/NTuples_2024_BKG_rem_corr_minus_prob"
 
 # =========================================================
 # Find all nominal directories
 # =========================================================
 
-dataset_dirs = glob.glob(os.path.join(base_dir, "*/nominal"))
+mass_points = [
+    12, 15, 20, 25, 30, 35,
+    40, 45, 50, 55, 60
+]
+
+# dataset_dirs = glob.glob(os.path.join(base_dir, "*/nominal"))
+dataset_dirs = glob.glob(os.path.join(base_dir, "*"))
+dataset_dirs = [d for d in dataset_dirs if os.path.isdir(d)]
 
 print(f"Found {len(dataset_dirs)} background datasets")
 
@@ -59,7 +70,7 @@ for dataset_dir in dataset_dirs:
     print(f"Processing dataset:")
     print(dataset_dir)
 
-    parquet_files = glob.glob(os.path.join(dataset_dir, "*.parquet"))
+    parquet_files = glob.glob(os.path.join(dataset_dir, "nominal/*.parquet"))
 
     if len(parquet_files) == 0:
         print("No parquet files found")
@@ -84,36 +95,34 @@ for dataset_dir in dataset_dirs:
 
         df = table.to_pandas()
 
-        # =================================================
-        # Build X matrix
-        # =================================================
+        for mass in mass_points:
 
-        X = df[inputVars].values
+            # Copy input features
+            X = df[inputVars].copy()
 
-        dmatrix = xgb.DMatrix(
-            X,
-            feature_names=inputVars
-        )
+            # Force mass_point to the current mass
+            X.loc[:, "mass_point"] = mass
 
-        # =================================================
-        # Predict BDT score
-        # =================================================
+            # Build DMatrix
+            dmatrix = xgb.DMatrix(
+                X,
+                feature_names=inputVars
+            )
 
-        bdt_score = model.predict(dmatrix)
+            # Predict BDT score
+            bdt_score = model.predict(dmatrix)
 
-        print(f"     Events: {len(bdt_score)}")
+            # Store mass-dependent BDT score
+            branch_name = f"bdt_{mass}"
 
-        # =================================================
-        # Add BDT score column
-        # =================================================
+            df[branch_name] = bdt_score
 
-        df["BDT_score"] = bdt_score
+            print(
+                f"     {branch_name}: "
+                f"Events = {len(bdt_score)}"
+            )
 
-        # =================================================
-        # Save parquet file
-        # Overwrite original file
-        # =================================================
-
+        new_table = pa.Table.from_pandas(df)
         # Restore metadata
         new_table = new_table.replace_schema_metadata(metadata)
 

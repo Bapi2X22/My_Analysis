@@ -1,0 +1,66 @@
+Mass = 12
+Best cut : 0.000
+Signal : 0.000000
+Background : 0.000000
+AMS : 0.000000
+
+Mass = 15
+Best cut : 0.810
+Signal : 23.564556
+Background : 1.501648
+AMS : 9.694920
+
+Mass = 20
+Best cut : 0.850
+Signal : 73.813270
+Background : 0.600175
+AMS : 23.869321
+
+Mass = 25
+Best cut : 0.810
+Signal : 149.368058
+Background : 0.436095
+AMS : 38.088629
+
+Mass = 30
+Best cut : 0.810
+Signal : 186.821818
+Background : 0.750336
+AMS : 41.202878
+
+Mass = 35
+Best cut : 0.860
+Signal : 195.486301
+Background : 0.700182
+AMS : 42.664246
+
+Mass = 40
+Best cut : 0.830
+Signal : 199.697483
+Background : 1.132885
+AMS : 40.991232
+
+Mass = 45
+Best cut : 0.810
+Signal : 196.902944
+Background : 1.630125
+AMS : 38.897616
+
+Mass = 50
+Best cut : 0.840
+Signal : 174.497363
+Background : 1.000301
+AMS : 38.271558
+
+Mass = 55
+Best cut : 0.650
+Signal : 209.130390
+Background : 3.471907
+AMS : 36.487488
+
+Mass = 60
+Best cut : 0.710
+Signal : 214.026602
+Background : 1.780294
+AMS : 40.529736
+

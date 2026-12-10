@@ -21,15 +21,22 @@ SIG_XSEC = 1.457 * 0.33
 
 BACKGROUND_XSECS = {
     "WGtoLNuG": 671.5,
-    "TTG1Jets": 4.634,
-    "TTto2L2Nu": 98.04,
-    "TTtoLNu2Q": 405.87,
-    "DYto2E10": 21140.0,
-    "DYto2E50": 2124.08,
+    "WtoENu0J": 55850,
+    "WtoENu1J": 9177,
+    "WtoENu2J": 3474,
+    "WtoMuNu0J": 55920,
+    "WtoMuNu1J": 9202,
+    "WtoMuNu2J": 3490,
     "DYto2Mu10": 21190.0,
     "DYto2Mu50": 2124.08,
+    "DYto2E10": 21140.0,
+    "DYto2E50": 2124.08,
+    "DYGto2LG4": 88.13,
+    "DYGto2LG50": 126.7,
+    "TTG1Jets": 4.634,
+    "TTto2L2Nu": 98.04,
+    "TTtoLNu2Q": 405.87
 }
-
 
 # ============================================================
 # AMS
@@ -54,34 +61,69 @@ def AMS(s, b):
 # Read AMS window file
 # ============================================================
 
+# def read_windows(fname):
+
+#     windows = {}
+
+#     with open(fname) as f:
+
+#         next(f)   # Skip header
+
+#         for line in f:
+
+#             if not line.strip():
+#                 continue
+
+#             pieces = line.split()
+
+#             proc = pieces[0]
+
+#             # Match strings like WH(M=12 GeV)
+#             m = re.search(r"M=(\d+)", proc)
+
+#             if m is None:
+#                 print(f"Skipping line: {line.strip()}")
+#                 continue
+
+#             mass = int(m.group(1))
+
+#             low = float(pieces[5])
+#             high = float(pieces[6])
+
+#             windows[mass] = (low, high)
+
+#     return windows
+
+
 def read_windows(fname):
 
     windows = {}
 
     with open(fname) as f:
 
-        next(f)   # Skip header
-
         for line in f:
 
-            if not line.strip():
+            line = line.strip()
+
+            if not line or line.startswith("#"):
+                continue
+
+            m = re.search(r"M=(\d+)", line)
+
+            if m is None:
+                print(f"Skipping line: {line}")
                 continue
 
             pieces = line.split()
 
-            proc = pieces[0]
-
-            # Match strings like WH(M=12 GeV)
-            m = re.search(r"M=(\d+)", proc)
-
-            if m is None:
-                print(f"Skipping line: {line.strip()}")
-                continue
-
             mass = int(m.group(1))
 
-            low = float(pieces[5])
-            high = float(pieces[6])
+            # columns from the end: ... 2SigmaLow 2SigmaHigh SigmaEff
+            low = float(pieces[-3])
+            high = float(pieces[-2])
+
+            if high <= low:
+                print(f"WARNING: M={mass} has an empty window [{low}, {high}]")
 
             windows[mass] = (low, high)
 
@@ -99,7 +141,7 @@ def discover_signal_files(signal_dir):
                 signal_dir,
                 "WH-2024M*",
                 "nominal",
-                "CAT1_merged.parquet",
+                "Resolved_merged.parquet",
             )
         )
     )
@@ -178,6 +220,28 @@ BKG_COLORS = {
     "WGtoLNuG": ROOT.kMagenta + 1,
 }
 
+BKG_GROUPS = {
+    "W#gamma + jets": {
+        "color": ROOT.kGreen + 2,
+        "samples": ["WtoENu0J", "WtoENu1J", "WtoENu2J",
+                    "WtoMuNu0J", "WtoMuNu1J", "WtoMuNu2J", "WGtoLNuG"],
+    },
+    "Z#gamma + jets": {
+        "color": ROOT.kBlue + 1,
+        "samples": ["DYto2E10", "DYto2E50", "DYto2Mu10", "DYto2Mu50",
+                    "DYGto2LG4", "DYGto2LG50"],
+    },
+    "t#bar{t}#gamma + jets": {
+        "color": ROOT.kRed + 1,
+        "samples": ["TTG1Jets", "TTto2L2Nu", "TTtoLNu2Q"],
+    },
+}
+
+# reverse lookup: sample -> group name
+SAMPLE_TO_GROUP = {
+    s: g for g, info in BKG_GROUPS.items() for s in info["samples"]
+}
+
 
 def make_mass_histogram_root(
     sig,
@@ -190,8 +254,9 @@ def make_mass_histogram_root(
 ):
 
     SIGNAL_SCALE = 0.01
+    NBINS, XMIN, XMAX = 60, 10, 70
 
-    branch = f"BDT_{masspoint}"
+    branch = f"bdt_{masspoint}"
 
     for use_abs_weights in [False, True]:
 
@@ -206,87 +271,57 @@ def make_mass_histogram_root(
         legend.SetBorderSize(0)
         legend.SetFillStyle(0)
 
-        total_bkg = ROOT.TH1D(
-            f"total_bkg_{tag}",
-            "",
-            60,
-            10,
-            70,
-        )
-        total_bkg.Sumw2()
+        ####################################################
+        # Backgrounds (grouped into 3 histograms)
+        ####################################################
 
-        ####################################################
-        # Backgrounds
-        ####################################################
+        group_hists = {}
+        for gname, info in BKG_GROUPS.items():
+            gh = ROOT.TH1D(
+                f"bkg_{info['color']}_{tag}_{len(group_hists)}",
+                "", NBINS, XMIN, XMAX,
+            )
+            gh.Sumw2()
+            gh.SetFillColor(info["color"])
+            gh.SetLineColor(ROOT.kBlack)
+            group_hists[gname] = gh
 
         for bkg in backgrounds:
 
-            sample = bkg["sample"]
-            display_name = sample.replace("_24SummerRun3", "")
+            display_name = bkg["sample"].replace("-24SummerRun3", "")
 
-            h = ROOT.TH1D(
-                f"{display_name}_{tag}",
-                "",
-                60,
-                10,
-                70,
-            )
-            h.Sumw2()
+            gname = SAMPLE_TO_GROUP.get(display_name)
+            if gname is None:
+                print(f"WARNING: {display_name} not in any group, skipping")
+                continue
 
             mask = bkg[branch] > cut
-
             masses = bkg["mass"][mask]
-
-            weights = (
-                bkg["weight"][mask]
-                * bkg["xsec"]
-                * LUMI
-            )
+            weights = bkg["weight"][mask] * bkg["xsec"] * LUMI
 
             if use_abs_weights:
-
                 signed_yield = np.sum(weights)
-
                 weights = np.abs(weights)
-
                 abs_yield = np.sum(weights)
-
                 if abs_yield > 0:
                     weights *= signed_yield / abs_yield
 
+            gh = group_hists[gname]
             for m, w in zip(masses, weights):
-                h.Fill(m, w)
-                total_bkg.Fill(m, w)
+                gh.Fill(m, w)
 
-            color = BKG_COLORS.get(display_name, ROOT.kGray)
-
-            h.SetFillColor(color)
-            h.SetLineColor(ROOT.kBlack)
-
-            stack.Add(h)
-
-            legend.AddEntry(
-                h,
-                f"{display_name} ({h.Integral():.1f})",
-                "f",
-            )
+        for gname, gh in group_hists.items():
+            stack.Add(gh)
+            legend.AddEntry(gh, f"{gname} ({gh.Integral():.1f})", "f")
 
         ####################################################
         # Signal
         ####################################################
 
-        hsig = ROOT.TH1D(
-            f"signal_{tag}",
-            "",
-            60,
-            10,
-            70,
-        )
+        hsig = ROOT.TH1D(f"signal_{tag}", "", NBINS, XMIN, XMAX)
 
         mask = sig["bdt"] > cut
-
         masses = sig["mass"][mask]
-
         weights = (
             sig["weight"][mask]
             * SIG_XSEC
@@ -308,7 +343,7 @@ def make_mass_histogram_root(
         )
 
         ####################################################
-        # Draw
+        # Draw (unchanged)
         ####################################################
 
         c = ROOT.TCanvas(f"c_{tag}", "", 900, 700)
@@ -334,46 +369,224 @@ def make_mass_histogram_root(
         latex = ROOT.TLatex()
         latex.SetNDC()
         latex.SetTextSize(0.04)
-        latex.DrawLatex(0.16,0.92,"#bf{CMS} Preliminary")
-        latex.DrawLatex(0.60,0.92,f"{LUMI/1000:.1f} fb^{{-1}} (13.6 TeV)")
-        latex.DrawLatex(0.18,0.84,f"m_{{A}} = {masspoint} GeV")
-        latex.DrawLatex(0.18,0.79,f"BDT > {cut:.3f}")
+        latex.DrawLatex(0.16, 0.92, "#bf{CMS} Preliminary")
+        latex.DrawLatex(0.60, 0.92, f"{LUMI/1000:.1f} fb^{{-1}} (13.6 TeV)")
+        latex.DrawLatex(0.18, 0.84, f"m_{{A}} = {masspoint} GeV")
+        latex.DrawLatex(0.18, 0.79, f"BDT > {cut:.3f}")
 
         if use_abs_weights:
-            latex.DrawLatex(0.18,0.74,"Absolute weights (rescaled)")
+            latex.DrawLatex(0.18, 0.74, "Absolute weights (rescaled)")
 
-        c.SaveAs(
-            os.path.join(
-                output_dir,
-                f"M{masspoint}_BDT_{cut:.3f}_{tag}_linear.pdf"
-            )
-        )
-
-        c.SaveAs(
-            os.path.join(
-                output_dir,
-                f"M{masspoint}_BDT_{cut:.3f}_{tag}_linear.png"
-            )
-        )
-
-        c.SetLogy()
-        stack.SetMinimum(1e-3)
-
-        c.SaveAs(
-            os.path.join(
-                output_dir,
-                f"M{masspoint}_BDT_{cut:.3f}_{tag}_log.pdf"
-            )
-        )
-
-        c.SaveAs(
-            os.path.join(
-                output_dir,
-                f"M{masspoint}_BDT_{cut:.3f}_{tag}_log.png"
-            )
-        )
+        for scale in ["linear", "log"]:
+            if scale == "log":
+                c.SetLogy()
+                stack.SetMinimum(1e-3)
+            for ext in ["pdf", "png"]:
+                c.SaveAs(os.path.join(
+                    output_dir,
+                    f"M{masspoint}_BDT_{cut:.3f}_{tag}_{scale}.{ext}"
+                ))
 
         c.Close()
+
+
+
+
+# def make_mass_histogram_root(
+#     sig,
+#     backgrounds,
+#     masspoint,
+#     cut,
+#     low,
+#     high,
+#     output_dir,
+# ):
+
+#     SIGNAL_SCALE = 0.01
+
+#     branch = f"BDT_{masspoint}"
+
+#     for use_abs_weights in [False, True]:
+
+#         tag = "absScaled" if use_abs_weights else "nominal"
+
+#         stack = ROOT.THStack(
+#             f"stack_{tag}",
+#             ";m_{#gamma#gamma} (GeV);Expected Events"
+#         )
+
+#         legend = ROOT.TLegend(0.63, 0.52, 0.89, 0.89)
+#         legend.SetBorderSize(0)
+#         legend.SetFillStyle(0)
+
+#         total_bkg = ROOT.TH1D(
+#             f"total_bkg_{tag}",
+#             "",
+#             60,
+#             10,
+#             70,
+#         )
+#         total_bkg.Sumw2()
+
+#         ####################################################
+#         # Backgrounds
+#         ####################################################
+
+#         for bkg in backgrounds:
+
+#             sample = bkg["sample"]
+#             display_name = sample.replace("_24SummerRun3", "")
+
+#             h = ROOT.TH1D(
+#                 f"{display_name}_{tag}",
+#                 "",
+#                 60,
+#                 10,
+#                 70,
+#             )
+#             h.Sumw2()
+
+#             mask = bkg[branch] > cut
+
+#             masses = bkg["mass"][mask]
+
+#             weights = (
+#                 bkg["weight"][mask]
+#                 * bkg["xsec"]
+#                 * LUMI
+#             )
+
+#             if use_abs_weights:
+
+#                 signed_yield = np.sum(weights)
+
+#                 weights = np.abs(weights)
+
+#                 abs_yield = np.sum(weights)
+
+#                 if abs_yield > 0:
+#                     weights *= signed_yield / abs_yield
+
+#             for m, w in zip(masses, weights):
+#                 h.Fill(m, w)
+#                 total_bkg.Fill(m, w)
+
+#             color = BKG_COLORS.get(display_name, ROOT.kGray)
+
+#             h.SetFillColor(color)
+#             h.SetLineColor(ROOT.kBlack)
+
+#             stack.Add(h)
+
+#             legend.AddEntry(
+#                 h,
+#                 f"{display_name} ({h.Integral():.1f})",
+#                 "f",
+#             )
+
+#         ####################################################
+#         # Signal
+#         ####################################################
+
+#         hsig = ROOT.TH1D(
+#             f"signal_{tag}",
+#             "",
+#             60,
+#             10,
+#             70,
+#         )
+
+#         mask = sig["bdt"] > cut
+
+#         masses = sig["mass"][mask]
+
+#         weights = (
+#             sig["weight"][mask]
+#             * SIG_XSEC
+#             * LUMI
+#             * SIGNAL_SCALE
+#         )
+
+#         for m, w in zip(masses, weights):
+#             hsig.Fill(m, w)
+
+#         hsig.SetLineColor(ROOT.kRed + 1)
+#         hsig.SetLineWidth(3)
+#         hsig.SetFillStyle(0)
+
+#         legend.AddEntry(
+#             hsig,
+#             f"Signal #times {SIGNAL_SCALE:g} ({hsig.Integral():.1f})",
+#             "l",
+#         )
+
+#         ####################################################
+#         # Draw
+#         ####################################################
+
+#         c = ROOT.TCanvas(f"c_{tag}", "", 900, 700)
+
+#         stack.Draw("HIST")
+
+#         ymax = max(
+#             stack.GetStack().Last().GetMaximum(),
+#             hsig.GetMaximum()
+#         ) * 1.5
+
+#         stack.SetMaximum(ymax)
+
+#         box = ROOT.TBox(low, 0, high, ymax)
+#         box.SetFillColorAlpha(ROOT.kRed, 0.15)
+#         box.SetLineColor(ROOT.kRed)
+#         box.Draw()
+
+#         stack.Draw("HIST SAME")
+#         hsig.Draw("HIST SAME")
+#         legend.Draw()
+
+#         latex = ROOT.TLatex()
+#         latex.SetNDC()
+#         latex.SetTextSize(0.04)
+#         latex.DrawLatex(0.16,0.92,"#bf{CMS} Preliminary")
+#         latex.DrawLatex(0.60,0.92,f"{LUMI/1000:.1f} fb^{{-1}} (13.6 TeV)")
+#         latex.DrawLatex(0.18,0.84,f"m_{{A}} = {masspoint} GeV")
+#         latex.DrawLatex(0.18,0.79,f"BDT > {cut:.3f}")
+
+#         if use_abs_weights:
+#             latex.DrawLatex(0.18,0.74,"Absolute weights (rescaled)")
+
+#         c.SaveAs(
+#             os.path.join(
+#                 output_dir,
+#                 f"M{masspoint}_BDT_{cut:.3f}_{tag}_linear.pdf"
+#             )
+#         )
+
+#         c.SaveAs(
+#             os.path.join(
+#                 output_dir,
+#                 f"M{masspoint}_BDT_{cut:.3f}_{tag}_linear.png"
+#             )
+#         )
+
+#         c.SetLogy()
+#         stack.SetMinimum(1e-3)
+
+#         c.SaveAs(
+#             os.path.join(
+#                 output_dir,
+#                 f"M{masspoint}_BDT_{cut:.3f}_{tag}_log.pdf"
+#             )
+#         )
+
+#         c.SaveAs(
+#             os.path.join(
+#                 output_dir,
+#                 f"M{masspoint}_BDT_{cut:.3f}_{tag}_log.png"
+#             )
+#         )
+
+#         c.Close()
 
 def make_mass_histogram(
         sig,
@@ -385,7 +598,7 @@ def make_mass_histogram(
         output_dir,
 ):
 
-    branch = f"BDT_{masspoint}"
+    branch = f"bdt_{masspoint}"
 
     sig_mask = sig["bdt"] > cut
 
@@ -500,7 +713,7 @@ def load_signal(fname):
 
     return {
         "mass": ak.to_numpy(arr.mass),
-        "bdt": ak.to_numpy(arr.BDT_score),
+        "bdt": ak.to_numpy(arr.bdt_score),
         "weight": ak.to_numpy(arr.weight),
     }
 
@@ -575,17 +788,17 @@ def load_backgrounds(backgrounds):
                 "weight_abs": np.abs(weight) * scale,
 
 
-                "BDT_12": ak.to_numpy(arr.BDT_12),
-                "BDT_15": ak.to_numpy(arr.BDT_15),
-                "BDT_20": ak.to_numpy(arr.BDT_20),
-                "BDT_25": ak.to_numpy(arr.BDT_25),
-                "BDT_30": ak.to_numpy(arr.BDT_30),
-                "BDT_35": ak.to_numpy(arr.BDT_35),
-                "BDT_40": ak.to_numpy(arr.BDT_40),
-                "BDT_45": ak.to_numpy(arr.BDT_45),
-                "BDT_50": ak.to_numpy(arr.BDT_50),
-                "BDT_55": ak.to_numpy(arr.BDT_55),
-                "BDT_60": ak.to_numpy(arr.BDT_60),
+                "bdt_12": ak.to_numpy(arr.bdt_12),
+                "bdt_15": ak.to_numpy(arr.bdt_15),
+                "bdt_20": ak.to_numpy(arr.bdt_20),
+                "bdt_25": ak.to_numpy(arr.bdt_25),
+                "bdt_30": ak.to_numpy(arr.bdt_30),
+                "bdt_35": ak.to_numpy(arr.bdt_35),
+                "bdt_40": ak.to_numpy(arr.bdt_40),
+                "bdt_45": ak.to_numpy(arr.bdt_45),
+                "bdt_50": ak.to_numpy(arr.bdt_50),
+                "bdt_55": ak.to_numpy(arr.bdt_55),
+                "bdt_60": ak.to_numpy(arr.bdt_60),
             }
         )
 
@@ -627,7 +840,7 @@ def background_yield(backgrounds,
 
     total = 0.0
 
-    branch = f"BDT_{masspoint}"
+    branch = f"bdt_{masspoint}"
 
     for b in backgrounds:   
 

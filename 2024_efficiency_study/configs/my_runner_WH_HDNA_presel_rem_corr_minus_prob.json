@@ -30,5 +30,17 @@
         "WH-2024M15": ["Smearing", "TriggerSF_singleLep", "Electron_Smearing_EGM", "MuonScaRe", "MuonIdMediumSF", "ElectronIdSFWP80iso", "MuonIsoMediumSF_IdMedium", "jec_jet_syst", "bTagFixedWP_UParTAK4Medium_bbgg","Pileup"],
         "WH-2024M12": ["Smearing", "TriggerSF_singleLep", "Electron_Smearing_EGM", "MuonScaRe", "MuonIdMediumSF", "ElectronIdSFWP80iso", "MuonIsoMediumSF_IdMedium", "jec_jet_syst", "bTagFixedWP_UParTAK4Medium_bbgg","Pileup"]
     },
-    "systematics": {}
+    "systematics": {
+        "WH-2024M60": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],
+        "WH-2024M55": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],
+        "WH-2024M50": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],    
+        "WH-2024M45": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],
+        "WH-2024M40": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],
+        "WH-2024M35": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],
+        "WH-2024M30": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],
+        "WH-2024M25": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],
+        "WH-2024M20": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],
+        "WH-2024M15": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"],
+        "WH-2024M12": ["Scale_Zmmg", "Smearing", "Electron_Scale_EGM", "Electron_Smearing_EGM",  "MuonResolution", "TriggerSF_singleLep", "MuonIdMediumSF", "MuonIsoMediumSF_IdMedium", "ElectronIdSFWP80iso", "Pileup", "AlphaS", "PartonShower", "bTagFixedWP_UParTAK4Medium_bbgg"]
+    }
 }

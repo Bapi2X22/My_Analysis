@@ -1,6 +1,6 @@
 #!/bin/bash
 
-BASE_DIR="/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/NTuples_WH_2024_HDNA_presel_with_latest_BDT_score"
+BASE_DIR="/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/NTuples_WH_2024_rem_corr_minus_prob_syst"
 
 for MASS in 12 15 20 25 30 35 40 45 50 55 60
 do
