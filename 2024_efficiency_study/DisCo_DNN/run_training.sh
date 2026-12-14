@@ -113,7 +113,7 @@ echo "============================================================"
 #     --mass_value "$Mass_Value"
 
 CMD=(
-    python3 Disco_NN_MDMM_v2.py
+    python3 Disco_NN_MDMM_v4.py
     --eps_disco ${eps_disco}
     --eps_closure ${eps_closure}
     --method ${method}

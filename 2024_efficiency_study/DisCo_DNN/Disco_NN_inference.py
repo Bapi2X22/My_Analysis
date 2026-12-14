@@ -40,6 +40,7 @@ import uproot
 import pyarrow as pa
 import pyarrow.parquet as pq
 from disco_inference import scores_from_events
+from root_stack_plots import overlay_plot_root
 
 # --------------------------------------------------
 # Configuration
@@ -391,8 +392,8 @@ def print_yield_table(rows, title):
         cells = "".join(f"{Y[r][0]:>13.4g} +- {Y[r][1]:<6.2g}" for r in REGIONS)
         print(f"{name:28s}{cells}")
 
-
-def abcd_report(df_sig, df_bkg, df_data, out_csv, CUT1, CUT2):
+def abcd_report(df_sig, df_bkg, df_data, out_csv, CUT1, CUT2, tag=""):
+# def abcd_report(df_sig, df_bkg, df_data, out_csv, CUT1, CUT2):
     rows = {}
     for gname in GROUPS:
         rows[gname.replace("$\\gamma$", "g").replace("$\\bar{t}\\gamma$", "ttbar g")] = \
@@ -408,7 +409,8 @@ def abcd_report(df_sig, df_bkg, df_data, out_csv, CUT1, CUT2):
     if BLIND_SR:
         Y_data["A"] = (np.nan, np.nan)
     rows["data (1/3 sample)"] = Y_data
-    print_yield_table(rows, f"Yields (DNN1 >= {CUT1}, DNN2 >= {CUT2} -> A); lumi {LUMI} fb^-1")
+    # print_yield_table(rows, f"Yields (DNN1 >= {CUT1}, DNN2 >= {CUT2} -> A); lumi {LUMI} fb^-1")
+    print_yield_table(rows, f"Yields{tag} (DNN1 >= {CUT1}, DNN2 >= {CUT2} -> A); lumi {LUMI} fb^-1")
 
     # --- closure on MC
     cl = abcd_closure(Y_bkg)
@@ -540,7 +542,7 @@ SCAN_COLS = ["t1", "t2", "S_A", "pred_A", "MC_A", "nonclosure", "pull_closure",
              "rel_unc", "contam", "nB", "nC", "nD", "base_ok", "Z"]
 
 def scan_cuts(df_sig_m, df_bkg, grid=np.arange(0.50, 0.96, 0.05),
-              min_raw=200, max_contam=0.10):
+              min_raw=1000, max_contam=0.10):
     rows = []
     for t1 in grid:
         for t2 in grid:
@@ -732,6 +734,12 @@ def plot_roc(df_sig, df_bkg, fname):
     plt.close(fig)
 
 
+MASS_LO, MASS_HI = 10.0, 70.0
+
+def apply_mass_window(df, lo=MASS_LO, hi=MASS_HI, col="CMS_hgg_mass"):
+    m = df[col].to_numpy(dtype=float)
+    return df[(m >= lo) & (m < hi)]
+
 def make_all_plots(df_sig, df_bkg, df_data, variables, CUT1, CUT2):
     os.makedirs(PLOT_DIR, exist_ok=True)
     sigs_all = {m: df_sig[np.isclose(df_sig["mass_point"], m)] for m in PLOT_MASSES}
@@ -746,7 +754,8 @@ def make_all_plots(df_sig, df_bkg, df_data, variables, CUT1, CUT2):
         other = "DNN2" if col == "DNN1" else "DNN1"
         other_cut = CUT2 if col == "DNN1" else CUT1
         d = df_data[df_data[other] < other_cut] if BLIND_SR else df_data
-        label = f"{other} < {other_cut}" if BLIND_SR else None
+        # label = f"{other} < {other_cut}" if BLIND_SR else None
+        label = f"{other} < {other_cut:.2f}" if BLIND_SR else None
         # MC in the same selection as the data so that the ratio is meaningful
         b = df_bkg[df_bkg[other] < other_cut] if BLIND_SR else df_bkg
         sg = {m: (x[x[other] < other_cut] if BLIND_SR else x) for m, x in sigs_all.items()}
@@ -855,6 +864,12 @@ def main():
     add_scores(df_mix, model, features)               # no mass override: keeps the shuffled column
     diagnose(df_mix, 0.7, 0.7, label="shuffled mass (training-like)")
 
+    REGION_COL = "region"      # <- whatever add_regions() writes
+
+    REGIONS = ("A", "B", "C", "D")
+    bkg_reg = {r: {} for r in REGIONS}
+    sig_reg = {r: {} for r in REGIONS}
+
     for m in masses:
         mtag = f"M{int(round(m))}"
         print(f"\n{'=' * 60}\n  Hypothesis m_A = {m:g} GeV\n{'=' * 60}")
@@ -893,8 +908,10 @@ def main():
         # best = good.iloc[0]
         # CUT1, CUT2 = float(best.t1), float(best.t2)
 
-
-        scan = scan_cuts(df_sig_m, df_bkg)
+        min_raw = 1000
+        if m <= 20:
+            min_raw = 200
+        scan = scan_cuts(df_sig_m, df_bkg, min_raw = min_raw)
         scan.to_csv(PLOT_DIR + "cut_scan.csv", index=False)
 
         best, nc_limit = select_cuts(scan, start=0.20, step=0.05, max_syst=0.50)
@@ -903,8 +920,9 @@ def main():
             w = ok.iloc[ok["nonclosure"].abs().argsort()[:1]].iloc[0] if len(ok) else None
             print(f"  skipped: no pair within |non-closure| <= 0.50 "
                   f"(best {100 * w.nonclosure:+.0f}%)" if w is not None else "  skipped: no valid pair")
-            summary.append({"mass": m, "CUT1": np.nan, "CUT2": np.nan, "nc_limit": np.nan,
-                            "best_nonclosure": w.nonclosure if w is not None else np.nan})
+            # summary.append({"mass": m, "CUT1": np.nan, "CUT2": np.nan, "nc_limit": np.nan,
+            #                 "best_nonclosure": w.nonclosure if w is not None else np.nan})
+            summary.append({"mass": m, "CUT1": np.nan, "CUT2": np.nan if w is not None else np.nan})
             continue
 
         CUT1, CUT2 = float(best.t1), float(best.t2)
@@ -912,19 +930,58 @@ def main():
               f"non-closure {100 * best.nonclosure:+.0f}%, Z = {best.Z:.3g}")
 
 
+        # for df in (df_bkg, df_data, df_sig):
+        #     add_regions(df, CUT1, CUT2)                          # must pass cuts explicitly
+        #     cols = ["CMS_hgg_mass", "w_phys"]
+        #     bkg_D[m] = apply_mass_window(df_bkg.loc[df_bkg[REGION_COL] == "D", cols]).copy()
+        #     sig_D[m] = apply_mass_window(df_sig_m.loc[df_sig_m[REGION_COL] == "D", cols]).copy()
+        # df_sig_m = df_sig[np.isclose(df_sig["mass_point"], m)]   # re-take after regions changed
+
         for df in (df_bkg, df_data, df_sig):
             add_regions(df, CUT1, CUT2)                          # must pass cuts explicitly
         df_sig_m = df_sig[np.isclose(df_sig["mass_point"], m)]   # re-take after regions changed
+
+        cols = ["CMS_hgg_mass", "w_phys"]
+        for r in REGIONS:
+            bkg_reg[r][m] = apply_mass_window(df_bkg[df_bkg["region"] == r])[cols].copy()
+            sig_reg[r][m] = apply_mass_window(df_sig_m[df_sig_m["region"] == r])[cols].copy()
 
         df_sig_m.to_parquet(f"{parquet_dir}/signal_scored_DNN_{mtag}.parquet", index=False)
         df_bkg.to_parquet(f"{parquet_dir}/background_scored_DNN_{mtag}.parquet", index=False)
         df_data.to_parquet(f"{parquet_dir}/data_scored_DNN_{mtag}.parquet", index=False)
 
-        res = abcd_report(df_sig_m, df_bkg, df_data, PLOT_DIR + "ABCD_yields.csv", CUT1, CUT2)
+        # res = abcd_report(df_sig_m, df_bkg, df_data, PLOT_DIR + "ABCD_yields.csv", CUT1, CUT2)
+        # --- full range (scan and cuts were chosen on this)
+        res = abcd_report(df_sig_m, df_bkg, df_data,
+                        PLOT_DIR + "ABCD_yields.csv", CUT1, CUT2, tag=" [full range]")
+
+        # --- same cuts, restricted to 10 < m_gg < 70 GeV (matches the plots)
+        res_win = abcd_report(apply_mass_window(df_sig_m),
+                            apply_mass_window(df_bkg),
+                            apply_mass_window(df_data),
+                            PLOT_DIR + "ABCD_yields_mgg10_70.csv", CUT1, CUT2,
+                            tag=" [10 < m_gg < 70 GeV]")
+
         # make_all_plots(df_sig_m, df_bkg, df_data, features + ["CMS_hgg_mass"], CUT1, CUT2)
 
-        cl = res["closure"] or {}
-        Ys, Yb = res["Y_sig"][int(round(m))], res["Y_bkg"]
+        def _summ(res, m, suffix):
+            cl = res["closure"] or {}
+            Ys, Yb = res["Y_sig"][int(round(m))], res["Y_bkg"]
+            return {
+                f"S_A{suffix}": Ys["A"][0],
+                f"B_A_MC{suffix}": Yb["A"][0],
+                f"S_over_sqrtB{suffix}": Ys["A"][0] / np.sqrt(Yb["A"][0]) if Yb["A"][0] > 0 else np.nan,
+                f"pred_A{suffix}": cl.get("pred", np.nan),
+                f"nonclosure{suffix}": cl.get("nonclosure", np.nan),
+                f"pull{suffix}": cl.get("pull", np.nan),
+            }
+
+        summary.append({"mass": m, "CUT1": CUT1, "CUT2": CUT2,
+                        **_summ(res, m, ""), **_summ(res_win, m, "_win")})
+        # make_all_plots(df_sig_m, df_bkg, df_data, features + ["CMS_hgg_mass"], CUT1, CUT2)
+
+        # cl = res["closure"] or {}
+        # Ys, Yb = res["Y_sig"][int(round(m))], res["Y_bkg"]
         # summary.append({
         #     "mass": m,
         #     "S_A": Ys["A"][0], "B_A_MC": Yb["A"][0],
@@ -934,15 +991,33 @@ def main():
         #     "pull": cl.get("pull", np.nan),
         # })
 
-        summary.append({
-            "mass": m,
-            "CUT1": CUT1, "CUT2": CUT2,                 # <- add these
-            "S_A": Ys["A"][0], "B_A_MC": Yb["A"][0],
-            "S_over_sqrtB": Ys["A"][0] / np.sqrt(Yb["A"][0]) if Yb["A"][0] > 0 else np.nan,
-            "pred_A": cl.get("pred", np.nan),
-            "nonclosure": cl.get("nonclosure", np.nan),
-            "pull": cl.get("pull", np.nan),
-        })
+        # summary.append({
+        #     "mass": m,
+        #     "CUT1": CUT1, "CUT2": CUT2,                 # <- add these
+        #     "S_A": Ys["A"][0], "B_A_MC": Yb["A"][0],
+        #     "S_over_sqrtB": Ys["A"][0] / np.sqrt(Yb["A"][0]) if Yb["A"][0] > 0 else np.nan,
+        #     "pred_A": cl.get("pred", np.nan),
+        #     "nonclosure": cl.get("nonclosure", np.nan),
+        #     "pull": cl.get("pull", np.nan),
+        # })
+
+    masses_to_overlay = [m for m in (15, 20, 35, 45, 55) if m in bkg_reg["D"]]
+
+    for region in REGIONS:
+        overlay_plot_root(
+            PLOT_DIR_BASE + f"overlay_mgg_region{region}",
+            obs="CMS_hgg_mass",
+            xlabel="m_{#gamma#gamma} [GeV]",
+            bins=np.linspace(10, 70, 31),
+            bkgs=bkg_reg[region],
+            sigs=sig_reg[region],
+            lumi=LUMI,
+            masses=masses_to_overlay,
+            region_label=f"Region {region}, 10 < m_{{#gamma#gamma}} < 70 GeV",
+            cut=None,
+            logy=True,
+            normalize=False,
+        )
 
     pd.DataFrame(summary).to_csv(PLOT_DIR_BASE + "summary_all_masses.csv", index=False)
     print(pd.DataFrame(summary).to_string(index=False))

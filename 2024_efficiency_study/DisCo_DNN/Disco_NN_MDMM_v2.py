@@ -47,7 +47,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import TwoSlopeNorm
 from matplotlib.colors import LogNorm
 
-N_FEATURES = 19
+N_FEATURES = 20
 N_HIDDEN = 200
 EPS = 1e-8
 
@@ -706,11 +706,11 @@ def plot_closure_scan(scores, y, w, grid=None, cls=0, path="closure_scan.png"):
     fig, axs = plt.subplots(1, 2, figsize=(12.5, 5.4), sharex=True, sharey=True)
     pc0 = axs[0].pcolormesh(grid, grid, np.ma.masked_invalid(ratio).T, shading="nearest",
                             cmap="RdBu_r", norm=TwoSlopeNorm(vcenter=1.0, vmin=0.7, vmax=1.3))
-    fig.colorbar(pc0, ax=axs[0], label="D_obs / D_pred")
+    fig.colorbar(pc0, ax=axs[0], label="A_obs / A_pred")
     axs[0].set_title("ABCD closure vs cuts")
     pc1 = axs[1].pcolormesh(grid, grid, np.ma.masked_invalid(signif).T, shading="nearest",
                             cmap="RdBu_r", norm=TwoSlopeNorm(vcenter=0.0, vmin=-3, vmax=3))
-    fig.colorbar(pc1, ax=axs[1], label="(D_obs − D_pred) / σ")
+    fig.colorbar(pc1, ax=axs[1], label="(A_obs − A_pred) / σ")
     axs[1].set_title("Non-closure significance")
     for ax in axs:
         ax.set_xlabel("DNN1 cut")

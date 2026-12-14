@@ -1,1 +1,1 @@
-Model_disc0p03clos0p15damp5batch4096q0p50p95_Inclusive_parametric_condor_v2 0.03 0.15 mdmm
+Model_disc0p03clos0p15damp5batch4096q0p50p95_Resolve_parametric_condor_v4_mod 0.03 0.15 mdmm

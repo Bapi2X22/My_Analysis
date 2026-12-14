@@ -34,6 +34,6 @@ requirements = Machine =!= LastRemoteHost
 should_transfer_files = YES
 when_to_transfer_output = ON_EXIT
 
-transfer_input_files = /eos/home-b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Disco_NN_MDMM_v2.py,/eos/home-b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Torch_Input,/eos/home-b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/mdmm
+transfer_input_files = /eos/home-b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Disco_NN_MDMM_v4.py,/eos/home-b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Torch_Input,/eos/home-b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/mdmm
 
 queue ARGS from condor_DNN_Training/arguments.txt

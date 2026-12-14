@@ -78,18 +78,24 @@ def _slots(n, lo=0.13, hi=0.94):
     return [(lo + i * w, lo + (i + 1) * w) for i in range(n)]
 
 
-def _cms_label(pad, lumi, status="Private work", x=0.12, y=0.95):
+def _cms_label(pad, lumi, status="Private work", x=0.12, y=0.95, is_data=True):
     pad.cd()
     t = ROOT.TLatex()
     t.SetNDC()
     t.SetTextColor(ROOT.kBlack)
-    t.SetTextFont(61)
+    t.SetTextFont(50)
     t.SetTextSize(0.06)
-    t.DrawLatex(x, y, "CMS")
+    if is_data:
+        t.DrawLatex(x, y, "CMS")
+    else:
+        t.DrawLatex(x, y, "CMS Simulation")
     if status:
         t.SetTextFont(52)
         t.SetTextSize(0.045)
-        t.DrawLatex(x + 0.11, y, status)
+        if is_data:
+            t.DrawLatex(x + 0.11, y, status)
+        else:
+            t.DrawLatex(x + 0.30, y, status)
     t.SetTextFont(42)
     t.SetTextSize(0.045)
     t.SetTextAlign(31)
@@ -124,6 +130,166 @@ def _ratio_hists(h_data, h_bkg, uid):
     h_unc.SetLineColor(ROOT.kGray + 2)
     h_unc.SetMarkerSize(0)
     return h_ratio, h_unc
+
+
+# --------------------------------------------------
+# overlay of total background vs. mass hypothesis
+# --------------------------------------------------
+# one colour per mass hypothesis (used for BOTH the bkg solid line and the signal dashed line)
+OVERLAY_COLORS = [ROOT.kMagenta + 1, ROOT.kOrange + 7, ROOT.kCyan + 1,
+                  ROOT.kGreen + 2, ROOT.kBlue + 1, ROOT.kRed + 1]
+
+
+def _yieldbox(value, x1, y1, x2, y2, color, label, size=0.026):
+    """Box with a title and a pre-computed yield (so it is unaffected by normalisation)."""
+    box = ROOT.TPaveText(x1, y1, x2, y2, "NDC")
+    box.SetFillColor(0)
+    box.SetFillStyle(0)
+    box.SetBorderSize(1)
+    box.SetLineColor(color)
+    box.SetTextColor(color)
+    box.SetTextFont(42)
+    box.SetTextSize(size)
+    box.SetTextAlign(22)
+    box.AddText(label)
+    box.AddText(f"Yield = {value:.2f}")
+    box.Draw()
+    return box
+
+
+def overlay_plot_root(fname, obs, xlabel, bins, bkgs, sigs, lumi, masses=None,
+                      cut=None, region_label=None, overflow=False, logy=True,
+                      normalize=False, status="Private work"):
+    """
+    Overlay of the TOTAL background (solid, no fill) and the signal (dashed, same colour)
+    for each mass hypothesis. No stack, no data, no ratio pad.
+
+    fname      output path without extension (.png and .pdf are written)
+    obs        column name (str) or {mass: column name}, e.g. one DNN score column per mass
+               hypothesis of the parametric network
+    bkgs       {mass: bkg DataFrame} (already region-filtered) or a single DataFrame
+               used for every mass; needs columns obs, "w_phys"
+    sigs       {mass: signal DataFrame} (already region-filtered)
+    masses     mass hypotheses to draw, in order (default: sorted(sigs))
+    normalize  True -> every histogram scaled to unit area (shape comparison);
+               the yield boxes always show the un-normalised yields
+    """
+    uid = str(next(_counter))
+    edges = np.ascontiguousarray(bins, dtype=np.float64)
+    masses = list(masses) if masses is not None else sorted(sigs)
+
+    # ---------------- histograms + yields ----------------
+    entries = []   # (mass, colour, h_bkg, h_sig, yield_bkg, yield_sig)
+    for j, m in enumerate(masses):
+        color = OVERLAY_COLORS[j % len(OVERLAY_COLORS)]
+        col = obs[m] if isinstance(obs, dict) else obs
+        bdf = bkgs[m] if isinstance(bkgs, dict) else bkgs
+
+        hb = _make_hist(f"hb{m}_{uid}", bdf, col, edges, overflow)
+        hs = _make_hist(f"hs{m}_{uid}", sigs[m], col, edges, overflow)
+        yb = hb.Integral(1, hb.GetNbinsX())
+        ys = hs.Integral(1, hs.GetNbinsX())
+
+        if normalize:
+            if yb > 0:
+                hb.Scale(1.0 / yb)
+            if ys > 0:
+                hs.Scale(1.0 / ys)
+
+        for h, style in ((hb, 1), (hs, 2)):          # 1 = solid, 2 = dashed
+            h.SetLineColor(color)
+            h.SetLineStyle(style)
+            h.SetLineWidth(2)
+            h.SetFillStyle(0)                        # transparent
+            h.SetMarkerSize(0)
+        entries.append((m, color, hb, hs, yb, ys))
+
+    # ---------------- canvas ----------------
+    canvas = ROOT.TCanvas("c_" + uid, "", 1000, 750)
+    pad = ROOT.TPad("pad_" + uid, "", 0.0, 0.0, 1.0, 1.0)
+    pad.SetLeftMargin(0.12)
+    pad.SetRightMargin(0.05)
+    pad.SetTopMargin(0.08)
+    pad.SetBottomMargin(0.13)
+    pad.Draw()
+    pad.cd()
+
+    ymax = max([h.GetMaximum() for _, _, hb, hs, _, _ in entries for h in (hb, hs)] + [1e-3])
+    if logy:
+        pad.SetLogy()
+        ymin, ytop = max(ymax * 1e-5, 1e-3), ymax * 1e4     # headroom for the stat boxes
+        if normalize:
+            ymin = ymax * 1e-5
+    else:
+        ymin, ytop = 0.0, ymax * 2.5
+
+    first = True
+    for _, _, hb, hs, _, _ in entries:
+        for h in (hb, hs):
+            if first:
+                h.SetMinimum(ymin)
+                h.SetMaximum(ytop)
+                h.GetXaxis().SetTitle(xlabel)
+                h.GetXaxis().SetTitleSize(0.05)
+                h.GetXaxis().SetLabelSize(0.045)
+                h.GetYaxis().SetTitle("Normalized events" if normalize else "Events")
+                h.GetYaxis().SetTitleSize(0.05)
+                h.GetYaxis().SetTitleOffset(1.1)
+                h.GetYaxis().SetLabelSize(0.045)
+                h.Draw("HIST")
+                first = False
+            else:
+                h.Draw("HIST SAME")
+
+    cut_line = None
+    if cut is not None:
+        cut_line = ROOT.TLine(cut, ymin, cut, ytop)
+        cut_line.SetLineColor(ROOT.kBlack)
+        cut_line.SetLineStyle(3)
+        cut_line.SetLineWidth(2)
+        cut_line.Draw("SAME")
+
+    # ---------------- yield boxes: row 1 = total bkg, row 2 = signal ----------------
+    boxes = []
+    for (m, c, _, _, yb, ys), (x1, x2) in zip(entries, _slots(len(entries))):
+        boxes.append(_yieldbox(yb, x1, 0.78, x2, 0.88, c, f"Bkg (M_{{A}}={m})"))
+        boxes.append(_yieldbox(ys, x1, 0.66, x2, 0.76, c, f"Signal (M_{{A}}={m})"))
+
+    # ---------------- line-style legend (colour is given by the boxes) ----------------
+    dummy_b, dummy_s = ROOT.TH1D("lgb_" + uid, "", 1, 0, 1), ROOT.TH1D("lgs_" + uid, "", 1, 0, 1)
+    for h, style in ((dummy_b, 1), (dummy_s, 2)):
+        h.SetDirectory(0)
+        h.SetLineColor(ROOT.kGray + 2)
+        h.SetLineStyle(style)
+        h.SetLineWidth(3)
+    legend = ROOT.TLegend(0.64, 0.55, 0.80, 0.66)
+    legend.SetBorderSize(0)
+    legend.SetFillStyle(0)
+    legend.SetTextFont(42)
+    legend.SetTextSize(0.035)
+    legend.AddEntry(dummy_b, "Total background", "l")
+    legend.AddEntry(dummy_s, "Signal", "l")
+    legend.Draw()
+
+    latex = ROOT.TLatex()
+    latex.SetNDC()
+    latex.SetTextFont(42)
+    latex.SetTextSize(0.045)
+    if region_label:
+        latex.DrawLatex(0.14, 0.58, region_label)
+
+    # ---------------- label and save ----------------
+    canvas.cd()
+    cms = _cms_label(canvas, lumi, status, is_data=False)
+    canvas.Modified()
+    canvas.Update()
+    canvas.SaveAs(fname + ".png")
+    canvas.SaveAs(fname + ".pdf")
+
+    _keep = (entries, boxes, legend, dummy_b, dummy_s, latex, cut_line, cms, pad)
+    canvas.Close()
+    del _keep
+
 
 
 # --------------------------------------------------

@@ -1,0 +1,211 @@
+==============================================================================
+RUN
+==============================================================================
+date (local)                : 2026-12-11T12:45:54
+command                     : Disco_NN_MDMM_v4.py --eps_disco 0.03 --eps_closure 0.15 --method mdmm --model_ext Model_disc0p03clos0p15damp5batch4096q0p50p95_Resolve_parametric_condor_v4_mod
+script                      : /pool/condor/dir_3923936/Disco_NN_MDMM_v4.py
+git commit                  : n/a (not a git repo)
+output dir                  : /pool/condor/dir_3923936/Model_output/double_disco_mdmm_Model_disc0p03clos0p15damp5batch4096q0p50p95_Resolve_parametric_condor_v4_mod
+arg --accum                 : 4
+arg --eps_closure           : 0.15
+arg --eps_disco             : 0.03
+arg --lambda_lr             : 0.05
+arg --lr                    : 0.001
+arg --max_epochs            : 800
+arg --method                : mdmm
+arg --model_ext             : Model_disc0p03clos0p15damp5batch4096q0p50p95_Resolve_parametric_condor_v4_mod
+arg --n_bkg                 : 4096
+arg --n_sig                 : 4096
+arg --passes                : 3
+arg --patience              : 50
+arg --seed                  : 42
+training time               : 109.5 min
+
+==============================================================================
+ENVIRONMENT
+==============================================================================
+python                      : 3.13.11
+platform                    : Linux-5.14.0-687.65.1.el9_8.x86_64-x86_64-with-glibc2.34
+torch                       : 2.10.0
+numpy                       : 2.2.6
+mdmm                        : n/a
+device                      : cpu
+deterministic algorithms    : True
+
+==============================================================================
+INPUT
+==============================================================================
+bkg file                    : Torch_Input/bkg_Resolved_parametric.pt
+sig file                    : Torch_Input/sig_Resolved_parametric.pt
+n events total              : 89080
+mass_point column           : 19 (mass_point)
+signal masses               : [11.9375, 11.96875, 12.0, 12.03125, 14.9375, 14.96875, 15.0, 15.03125, 15.0625, 19.9375, 20.0, 20.0625, 24.9375, 25.0, 25.0625, 29.9375, 30.0, 30.0625, 34.875, 35.0, 35.125, 39.875, 40.0, 40.125, 44.875, 45.0, 45.125, 49.875, 50.0, 50.125, 54.875, 55.0, 55.125, 59.875, 60.0, 60.125]
+mass normalisation          : (m - 33.4149) / 16.2161
+
+==============================================================================
+SPLIT (processed weights: neg-weight fix + global sig/bkg equalisation)
+==============================================================================
+split      n_sig     n_bkg     sum_w_sig     sum_w_bkg
+train      35811     17636      0.601073      0.598219
+val        11937      5878      0.198773      0.198587
+test       11938      5880      0.200154      0.203194
+split fractions (tr/val/test): (0.6, 0.2, 0.2)
+split seed                  : 42
+
+==============================================================================
+FEATURES (standardisation fixed from the train split)
+==============================================================================
+idx  name                                     mean          std
+  0  leppt                                  71.966       42.848
+  1  lepeta                             -0.0041844       1.0776
+  2  first_jet_eta                      -0.0059101       1.0251
+  3  second_jet_eta                     -0.0014718        1.074
+  4  pT1_by_mbb                             1.1677      0.69817
+  5  pT2_by_mbb                            0.65358      0.35928
+  6  Njets                                  2.9685        1.198
+  7  pholead_eta                        -0.0063759      0.97382
+  8  phosublead_eta                      -0.018634       1.0338
+  9  first_jet_B                            0.8267      0.27278
+ 10  second_jet_B                          0.74515      0.30952
+ 11  pholead_mvaID                         0.72618      0.25087
+ 12  phosublead_mvaID                      0.67043      0.27152
+ 13  pT1_by_mgg                             1.2537      0.95579
+ 14  pT2_by_mgg                            0.65042      0.44288
+ 15  delphi_gg                              1.3408      0.88782
+ 16  delphi_bb                              1.2623      0.90543
+ 17  delphi_bbgg                            1.4259      0.91957
+ 18  delphi_ggMET_Puppi                     1.8736      0.91893
+ 19  mass_point                       (mass input: see mass normalisation)
+
+==============================================================================
+HYPERPARAMETERS (all arguments of train())
+==============================================================================
+accum                       : 4
+adaptive                    : False
+b_high                      : 0.9
+b_low                       : 0.1
+ckpt_path                   : /pool/condor/dir_3923936/Model_output/double_disco_mdmm_Model_disc0p03clos0p15damp5batch4096q0p50p95_Resolve_parametric_condor_v4_mod/double_disco_best_mdmm.pt
+closure_kw                  : None
+damping_closure             : 5.0
+damping_disco               : 5.0
+dropout                     : 0.2
+eps_closure                 : 0.15
+eps_disco                   : 0.03
+fracs                       : (0.6, 0.2, 0.2)
+lambda_bce                  : 1.0
+lambda_closure              : 1.0
+lambda_disco                : 10.0
+lambda_lr                   : 0.05
+lr                          : 0.001
+m_mean                      : 33.41493225097656
+m_std                       : 16.216089248657227
+mass_col                    : 19
+masses                      : [11.9375, 11.96875, 12.0, 12.03125, 14.9375, 14.96875, 15.0, 15.03125, 15.0625, 19.9375, 20.0, 20.0625, 24.9375, 25.0, 25.0625, 29.9375, 30.0, 30.0625, 34.875, 35.0, 35.125, 39.875, 40.0, 40.125, 44.875, 45.0, 45.125, 49.875, 50.0, 50.125, 54.875, 55.0, 55.125, 59.875, 60.0, 60.125]
+max_epochs                  : 800
+method                      : mdmm
+min_delta                   : 0.0001
+min_epochs                  : 30
+monitor                     : auto
+n_bkg                       : 4096
+n_sig                       : 4096
+passes                      : 3
+patience                    : 50
+r_closure                   : 0.01
+r_disco                     : 0.1
+scale_closure               : None
+scale_disco                 : None
+seed                        : 42
+val_bkg                     : 4096
+
+==============================================================================
+LOSS / CLOSURE SETTINGS
+==============================================================================
+closure.b_high              : 0.9
+closure.b_low               : 0.1
+closure.edge_mode           : quantile
+closure.n_pairs             : 4
+closure.q_high              : 0.9
+closure.q_low               : 0.5
+closure.seed                : 42
+closure.steepness           : 100.0
+closure.use_abs             : True
+bce clamp (BCE_EPS)         : 1e-06
+constraint disco            : dCorr^2 <= 0.03 (damping 5.0, scale 33.333333333333336)
+constraint closure          : |atanh ratio| <= 0.15 (damping 5.0, scale 6.666666666666667)
+optimizer                   : Adamax, lr=0.001, lambda_lr=0.05 (ascent)
+
+==============================================================================
+BATCHING
+==============================================================================
+one mass per batch          : True
+bkg / sig per batch         : 4096 / max 4096
+masses accumulated per step : 4
+passes over masses per epoch: 3
+steps per epoch             : 27
+val bkg events per mass     : 4096
+
+==============================================================================
+MODEL
+==============================================================================
+DoubleDisCo(
+  (pre_disc_0): Linear(in_features=20, out_features=200, bias=True)
+  (pre_disc_1): LayerNorm((200,), eps=1e-05, elementwise_affine=True)
+  (disc_1): Linear(in_features=200, out_features=200, bias=True)
+  (dropout_3): Dropout(p=0.2, inplace=False)
+  (disc_2): Linear(in_features=200, out_features=1, bias=True)
+  (disc_3): Linear(in_features=200, out_features=200, bias=True)
+  (dropout_4): Dropout(p=0.2, inplace=False)
+  (disc_4): Linear(in_features=200, out_features=1, bias=True)
+)
+n parameters                : 85402
+dropout                     : 0.2
+
+==============================================================================
+TRAINING OUTCOME
+==============================================================================
+epochs run                  : 65
+best epoch                  : 15
+early stopping              : patience 50, min_epochs 30, min_delta 0.0001, monitor auto
+train @best epoch           : total 1.1058, bce 1.1619, disco 0.016006, closure 0.053282, lam_disco 0.10376, lam_closure -0.76844
+val @best epoch             : total 1.2079, bce 1.1826, disco 0.0041564, closure 0.20119, lam_disco 0.039836, lam_closure -0.75166, disco_max 0.0046495, closure_max 0.23402
+
+==============================================================================
+PER-MASS TEST SUMMARY (bkg mass_point fixed to m)
+==============================================================================
+        mass     AUC_DNN1     AUC_DNN2     corr_bkg   dCorr2_bkg
+      11.938          nan          nan     0.081274    0.0069588
+      11.969      0.99646      0.56666     0.081257    0.0069581
+          12       0.9096      0.70905     0.081241    0.0069574
+      12.031      0.84345      0.68061     0.081223    0.0069567
+      14.938          nan          nan     0.079815    0.0068466
+      14.969      0.98578      0.71171     0.079798    0.0068451
+          15      0.90128      0.75365     0.079781    0.0068436
+      15.031      0.97019      0.84602     0.079764    0.0068422
+      15.062          nan          nan     0.079747    0.0068408
+      19.938      0.99321      0.95303     0.077015    0.0066508
+          20      0.93158      0.77013     0.076984    0.0066511
+      20.062      0.95337      0.89603     0.076953    0.0066513
+      24.938      0.89868      0.71945     0.074448    0.0065797
+          25      0.93804      0.79077     0.074413    0.0065785
+      25.062      0.97209      0.53465     0.074378    0.0065774
+      29.938       0.8914      0.86398     0.071798    0.0065303
+          30      0.92535      0.78004     0.071766    0.0065311
+      30.062      0.84435      0.79157     0.071734    0.0065319
+      34.875      0.43063      0.54608     0.069739    0.0066153
+          35      0.90551      0.75393     0.069721    0.0066189
+      35.125       0.9945      0.60443       0.0697    0.0066227
+      39.875      0.99998      0.75637      0.06933    0.0068143
+          40      0.87808      0.74341      0.06932      0.00682
+      40.125      0.91867      0.64072     0.069311    0.0068255
+      44.875      0.90212      0.91781     0.069326    0.0069197
+          45      0.84734      0.72196     0.069341    0.0069218
+      45.125       0.9766      0.63941      0.06935    0.0069239
+      49.875      0.84539       0.9175     0.069747    0.0069112
+          50      0.82049      0.69804     0.069761    0.0069085
+      50.125       0.9707       0.9432     0.069775    0.0069058
+      54.875      0.85069      0.82032     0.070352    0.0068372
+          55      0.81498      0.70501     0.070375    0.0068352
+      55.125      0.57537      0.56664     0.070403    0.0068327
+      59.875      0.79715      0.62977     0.072075    0.0068038
+          60      0.79802        0.711     0.072143     0.006808
+      60.125       0.9434       0.5753     0.072213    0.0068119
