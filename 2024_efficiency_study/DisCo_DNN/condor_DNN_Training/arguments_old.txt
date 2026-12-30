@@ -1,0 +1,1 @@
+Model_disc0p01clos0p50damp5batch4096q0p50p95_Resolve_parametric_condor_m_hyp 0.03 0.15 mdmm

@@ -1,0 +1,73 @@
+Mass = 12
+No cut satisfies the constraints
+
+Mass = 15
+Best cut   : BDT >= 0.870
+Signal     : 0.625683  (eff = 0.792)
+Background : 1.029574
+AMS        : 0.566130
+Contam. (F): 0.0194
+
+Mass = 20
+Best cut   : BDT >= 0.900
+Signal     : 2.048939  (eff = 0.828)
+Background : 0.241658
+AMS        : 2.491069
+Contam. (F): 0.0370
+
+Mass = 25
+Best cut   : BDT >= 0.810
+Signal     : 4.526305  (eff = 0.960)
+Background : 0.436095
+AMS        : 3.883601
+Contam. (F): 0.0103
+
+Mass = 30
+Best cut   : BDT >= 0.890
+Signal     : 5.152480  (eff = 0.875)
+Background : 0.329375
+AMS        : 4.530454
+Contam. (F): 0.0298
+
+Mass = 35
+Best cut   : BDT >= 0.900
+Signal     : 5.437484  (eff = 0.826)
+Background : 0.489439
+AMS        : 4.323023
+Contam. (F): 0.0368
+
+Mass = 40
+Best cut   : BDT >= 0.910
+Signal     : 4.978654  (eff = 0.750)
+Background : 0.584946
+AMS        : 3.886709
+Contam. (F): 0.0415
+
+Mass = 45
+Best cut   : BDT >= 0.850
+Signal     : 5.625134  (eff = 0.861)
+Background : 1.275362
+AMS        : 3.471429
+Contam. (F): 0.0209
+
+Mass = 50
+Best cut   : BDT >= 0.850
+Signal     : 5.166149  (eff = 0.824)
+Background : 0.890175
+AMS        : 3.590680
+Contam. (F): 0.0248
+
+Mass = 55
+Best cut   : BDT >= 0.870
+Signal     : 4.665251  (eff = 0.771)
+Background : 0.866425
+AMS        : 3.343579
+Contam. (F): 0.0298
+
+Mass = 60
+Best cut   : BDT >= 0.840
+Signal     : 5.222071  (eff = 0.797)
+Background : 0.699560
+AMS        : 3.853837
+Contam. (F): 0.0318
+

@@ -78,7 +78,7 @@ def _slots(n, lo=0.13, hi=0.94):
     return [(lo + i * w, lo + (i + 1) * w) for i in range(n)]
 
 
-def _cms_label(pad, lumi, status="Private work", x=0.12, y=0.95, is_data=True):
+def _cms_label(pad, lumi, status="preliminary", x=0.12, y=0.95, is_data=True):
     pad.cd()
     t = ROOT.TLatex()
     t.SetNDC()
@@ -156,10 +156,128 @@ def _yieldbox(value, x1, y1, x2, y2, color, label, size=0.026):
     box.Draw()
     return box
 
+def overlay_regions_root(fname, obs, xlabel, bins, bkgs, lumi, masses=None,
+                         regions=("A", "B", "C", "D"), cut=None, overflow=False,
+                         logy=True, status="preliminary", extra_ext = ""):
+    """
+    Unit-area shape overlay of the regions, ONE CANVAS PER MASS HYPOTHESIS.
+    Total background only; colour = region.
+
+    fname    output path prefix; writes <fname>_mA<mass>.png and .pdf
+    obs      column name (str) or {mass: column name}
+    bkgs     {mass: {region: DataFrame}}, or {region: DataFrame} if the same
+             for every mass; needs columns obs, "w_phys"
+    masses   mass hypotheses to draw (default: sorted(bkgs); required if bkgs is flat)
+    regions  keys of the region dicts, in drawing order (at most len(OVERLAY_COLORS))
+
+    Yield boxes show the un-normalised yields.
+    """
+    edges = np.ascontiguousarray(bins, dtype=np.float64)
+    masses = list(masses) if masses is not None else sorted(bkgs)
+
+    for m in masses:
+        uid = str(next(_counter))
+        col = obs[m] if isinstance(obs, dict) else obs
+        bkg_regions = bkgs[m] if m in bkgs else bkgs
+        REGION_COLORS = {
+            "A": ROOT.kBlack,
+            "B": ROOT.kRed,
+            "C": ROOT.kBlue,
+            "D": ROOT.kGreen + 2,
+        }
+
+        # ---------------- histograms + yields ----------------
+        entries = []   # (region, colour, hist, yield)
+        for j, r in enumerate(regions):
+            # color = OVERLAY_COLORS[j % len(OVERLAY_COLORS)]
+            color = REGION_COLORS[r]
+            h = _make_hist(f"hb{r}_{uid}", bkg_regions[r], col, edges, overflow)
+            y = h.Integral(1, h.GetNbinsX())
+            if y > 0:
+                h.Scale(1.0 / y)
+            h.SetLineColor(color)
+            h.SetLineWidth(2)
+            h.SetFillStyle(0)
+            h.SetMarkerSize(0)
+            entries.append((r, color, h, y))
+
+        # ---------------- canvas ----------------
+        canvas = ROOT.TCanvas("c_" + uid, "", 1000, 750)
+        pad = ROOT.TPad("pad_" + uid, "", 0.0, 0.0, 1.0, 1.0)
+        pad.SetLeftMargin(0.12)
+        pad.SetRightMargin(0.05)
+        pad.SetTopMargin(0.08)
+        pad.SetBottomMargin(0.13)
+        pad.Draw()
+        pad.cd()
+
+        hists = [e[2] for e in entries]
+        ymax = max([h.GetMaximum() for h in hists] + [1e-3])
+        if logy:
+            pad.SetLogy()
+            ymin, ytop = ymax * 1e-5, ymax * 1e4    # headroom for the yield boxes
+        else:
+            ymin, ytop = 0.0, ymax * 1.2
+
+        frame = hists[0]
+        frame.SetMinimum(ymin)
+        frame.SetMaximum(ytop)
+        frame.GetXaxis().SetTitle(xlabel)
+        frame.GetXaxis().SetTitleSize(0.05)
+        frame.GetXaxis().SetLabelSize(0.045)
+        frame.GetYaxis().SetTitle("Normalized events")
+        frame.GetYaxis().SetTitleSize(0.05)
+        frame.GetYaxis().SetTitleOffset(1.1)
+        frame.GetYaxis().SetLabelSize(0.045)
+        frame.Draw("HIST")
+        for h in hists[1:]:
+            h.Draw("HIST SAME")
+
+        cut_line = None
+        if cut is not None:
+            cut_line = ROOT.TLine(cut, ymin, cut, ytop)
+            cut_line.SetLineColor(ROOT.kBlack)
+            cut_line.SetLineStyle(3)
+            cut_line.SetLineWidth(2)
+            cut_line.Draw("SAME")
+
+        # ---------------- yield boxes ----------------
+        boxes = []
+        for (r, c, _, y), (x1, x2) in zip(entries, _slots(len(entries))):
+            boxes.append(_yieldbox(y, x1, 0.84, x2, 0.91, c, f"Bkg (region {r})"))
+
+        latex = ROOT.TLatex()
+        latex.SetNDC()
+        latex.SetTextFont(42)
+        latex.SetTextSize(0.045)
+        latex.DrawLatex(0.45, 0.78, f"M_{{A}} = {m} GeV")
+
+        # ---------------- label and save ----------------
+        canvas.cd()
+        cms = _cms_label(canvas, lumi, status, is_data=False)
+        canvas.Modified()
+        canvas.Update()
+        ext = "linear"
+        if logy:
+            ext = "logy"
+        else:
+            ext = "linear"
+        reg_ext="ABCD"
+        if regions==("A", "B", "C", "D"):
+            reg_ext = "ABCD"
+        else:
+            reg_ext = "AD"
+        canvas.SaveAs(f"{fname}_mA{m}_{ext}_{reg_ext}{extra_ext}.png")
+        canvas.SaveAs(f"{fname}_mA{m}_{ext}_{reg_ext}{extra_ext}.pdf")
+
+        _keep = (entries, boxes, latex, cut_line, cms, pad)
+        canvas.Close()
+        del _keep
+
 
 def overlay_plot_root(fname, obs, xlabel, bins, bkgs, sigs, lumi, masses=None,
                       cut=None, region_label=None, overflow=False, logy=True,
-                      normalize=False, status="Private work"):
+                      normalize=False, status="preliminary"):
     """
     Overlay of the TOTAL background (solid, no fill) and the signal (dashed, same colour)
     for each mass hypothesis. No stack, no data, no ratio pad.
@@ -297,7 +415,7 @@ def overlay_plot_root(fname, obs, xlabel, bins, bkgs, sigs, lumi, masses=None,
 # --------------------------------------------------
 def stacked_plot_root(fname, obs, xlabel, bins, bkg, sigs, data, group_names, lumi,
                       cut=None, region_label=None, overflow=False, logy=True,
-                      status="Private work"):
+                      status="preliminary"):
     """
     fname        output path without extension (.png and .pdf are written)
     bkg          background DataFrame (already region-filtered), with columns obs, w_phys, group

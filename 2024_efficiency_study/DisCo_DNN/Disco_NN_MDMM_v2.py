@@ -34,6 +34,7 @@ Label convention: y = 1 signal, y = 0 background.
 import copy
 import os
 import random
+import time
 
 import numpy as np
 import torch
@@ -46,6 +47,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import TwoSlopeNorm
 from matplotlib.colors import LogNorm
+import datetime
+import inspect
+import platform
+import subprocess
+import sys
 
 N_FEATURES = 20
 N_HIDDEN = 200
@@ -481,6 +487,7 @@ def train(X, y, w=None, seed=42, max_epochs=300, patience=50, min_epochs=30, min
     Returns (model, history, data) where data holds the processed tensors and the split.
     """
     set_seed(seed)                      # must come BEFORE building the model
+    hparams = {k: v for k, v in locals().items() if k not in ("X", "y", "w")}
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     X = torch.as_tensor(X, dtype=torch.float32)
@@ -544,7 +551,8 @@ def train(X, y, w=None, seed=42, max_epochs=300, patience=50, min_epochs=30, min
 
     model.load_state_dict(best_state)           # restore the best epoch
     history["best_epoch"] = best_epoch
-    data = {"X": X, "y": y, "w": w, "idx": idx}
+    # data = {"X": X, "y": y, "w": w, "idx": idx}
+    data = {"X": X, "y": y, "w": w, "idx": idx, "hparams": hparams, "device": str(device)}
     return model, history, data
 
 
@@ -727,6 +735,128 @@ def weighted_corr(a, b, w):
     cov = (w * (a - ma) * (b - mb)).sum()
     return cov / np.sqrt((w * (a - ma) ** 2).sum() * (w * (b - mb) ** 2).sum())
 
+# --------------------------------------------------------------------------
+# Run-info dump
+# --------------------------------------------------------------------------
+def _git_state():
+    try:
+        d = os.path.dirname(os.path.abspath(__file__))
+        c = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=d,
+                                    stderr=subprocess.DEVNULL).decode().strip()
+        dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=d,
+                                        stderr=subprocess.DEVNULL).decode().strip()
+        return c + (" (+ uncommitted changes)" if dirty else "")
+    except Exception:
+        return "n/a (not a git repo)"
+
+
+def dump_run_info(path, args, features, model, history, data, input_files,
+                  per_mass_rows=None, train_seconds=None):
+    """Write what is needed to identify / reproduce a training run to a text file."""
+    hp = data["hparams"]
+    L = []
+
+    def sec(title):
+        L.extend(["", "=" * 78, title, "=" * 78])
+
+    def kv(k, v):
+        L.append(f"{k:28s}: {v}")
+
+    sec("RUN")
+    kv("date (local)", datetime.datetime.now().isoformat(timespec="seconds"))
+    kv("command", " ".join(sys.argv))
+    kv("script", os.path.abspath(__file__))
+    kv("git commit", _git_state())
+    kv("output dir", os.path.dirname(os.path.abspath(path)))
+    for k, v in sorted(vars(args).items()):
+        kv(f"arg --{k}", v)
+    if train_seconds is not None:
+        kv("training time", f"{train_seconds / 60:.1f} min")
+
+    sec("ENVIRONMENT")
+    kv("python", sys.version.split()[0])
+    kv("platform", platform.platform())
+    kv("torch", torch.__version__)
+    kv("numpy", np.__version__)
+    try:
+        from importlib.metadata import version
+        kv("mdmm", version("mdmm"))
+    except Exception:
+        kv("mdmm", "n/a")
+    kv("device", data["device"])
+    if data["device"].startswith("cuda"):
+        kv("gpu", torch.cuda.get_device_name(0))
+
+    sec("INPUT")
+    for k, v in input_files.items():
+        kv(k, v)
+    kv("n events total", len(data["y"]))
+
+    sec("SPLIT (processed weights: neg-weight fix + sig/bkg equalisation)")
+    L.append(f"{'split':6s} {'n_sig':>9s} {'n_bkg':>9s} {'sum_w_sig':>13s} {'sum_w_bkg':>13s}")
+    for split, idx in data["idx"].items():
+        yy, ww = data["y"][idx], data["w"][idx]
+        L.append(f"{split:6s} {int((yy == 1).sum()):9d} {int((yy == 0).sum()):9d} "
+                 f"{ww[yy == 1].sum().item():13.6g} {ww[yy == 0].sum().item():13.6g}")
+
+    sec("FEATURES (input BatchNorm running statistics, best epoch)")
+    mean = model.normData.running_mean.cpu().numpy()
+    std = np.sqrt(model.normData.running_var.cpu().numpy())
+    L.append(f"{'idx':>3s}  {'name':32s} {'mean':>12s} {'std':>12s}")
+    for i, f in enumerate(features):
+        L.append(f"{i:3d}  {f:32s} {mean[i]:12.5g} {std[i]:12.5g}")
+
+    sec("HYPERPARAMETERS (arguments of train())")
+    for k in sorted(hp):
+        kv(k, hp[k])
+
+    sec("LOSS / CLOSURE SETTINGS")
+    cl = {k: p.default for k, p in inspect.signature(ClosureLoss.__init__).parameters.items()
+          if k != "self"}
+    cl.update({k: hp[k] for k in ("b_low", "b_high", "seed")})
+    cl.update(hp["closure_kw"] or {})
+    for k, v in sorted(cl.items()):
+        kv(f"closure.{k}", v)
+    kv("bce clamp (EPS)", EPS)
+    if hp["method"] == "mdmm":
+        for name in ("disco", "closure"):
+            eps = hp[f"eps_{name}"]
+            kv(f"constraint {name}", f"<= {eps} (damping {hp[f'damping_{name}']}, "
+                                     f"scale {hp[f'scale_{name}'] or 1.0 / eps})")
+        kv("optimizer", f"Adamax, lr={hp['lr']}, lambda_lr={hp['lambda_lr']} (ascent)")
+    else:
+        kv("weights", f"bce {hp['lambda_bce']}, disco {hp['lambda_disco']}, "
+                      f"closure {hp['lambda_closure']} (adaptive={hp['adaptive']})")
+        kv("optimizer", f"Adam, lr={hp['lr']}")
+
+    sec("MODEL")
+    L.append(str(model))
+    kv("n parameters", sum(p.numel() for p in model.parameters()))
+
+    sec("TRAINING OUTCOME")
+    be = history["best_epoch"]
+    kv("epochs run", len(history["train"]))
+    kv("best epoch", be)
+    for name in ("train", "val"):
+        h = history[name][be - 1]
+        kv(f"{name} @best epoch", ", ".join(f"{k} {v:.5g}" for k, v in h.items()))
+    if hp["method"] == "mdmm":
+        va = history["val"][be - 1]
+        for name in ("disco", "closure"):       # same 1.5 x eps tolerance as monitor_value
+            ok = va[name] <= 1.5 * hp[f"eps_{name}"]
+            kv(f"val {name} within 1.5 eps", "yes" if ok else "NO")
+
+    if per_mass_rows:
+        sec("PER-MASS TEST SUMMARY (bkg mass fixed to m)")
+        cols = list(per_mass_rows[0].keys())
+        L.append(" ".join(f"{c:>12s}" for c in cols))
+        for r in per_mass_rows:
+            L.append(" ".join(f"{r[c]:12.5g}" for c in cols))
+
+    with open(path, "w") as f:
+        f.write("\n".join(L).lstrip("\n") + "\n")
+    print(f"Run info written to {path}")
+
 
 if __name__ == "__main__":
     argparse = argparse.ArgumentParser()
@@ -743,8 +873,8 @@ if __name__ == "__main__":
     model_dir = os.path.join(output_dir, f"double_disco_{args.method}_{args.model_ext}")
     os.makedirs(model_dir, exist_ok=True)
     SEED = args.seed
-    BKG_FILE = "Torch_Input/bkg_Resolved_parametric.pt"      # torch.save({"X", "w", "features"}, ...)
-    SIG_FILE = "Torch_Input/sig_Resolved_parametric.pt"
+    BKG_FILE = "Torch_Input/bkg_Resolved_parametric_m_hyp.pt"      # torch.save({"X", "w", "features"}, ...)
+    SIG_FILE = "Torch_Input/sig_Resolved_parametric_m_hyp.pt"
 
     bkg = torch.load(BKG_FILE)
     sig = torch.load(SIG_FILE)
@@ -761,10 +891,12 @@ if __name__ == "__main__":
     # method="mdmm" (default): min BCE s.t. dCorr^2 <= eps_disco, closure <= eps_closure.
     # Use method="fixed" for the paper's weighted sum (lambda_bce=1, lambda_disco=10, lambda_closure=1).
     method = args.method  # or "fixed" for the weighted sum
+    t0 = time.time()
     model, history, data = train(X, y, w, seed=SEED, max_epochs=args.max_epochs, patience=args.patience,
                                  batch_size=args.batch_size, method = method, eps_disco=args.eps_disco, eps_closure=args.eps_closure,
                                  ckpt_path=os.path.join(model_dir, f"double_disco_best_{method}.pt"))
 
+    train_seconds = time.time() - t0
     # final model (best epoch) + metadata
     torch.save({"state_dict": model.state_dict(), "features": features,
                 "n_features": X.shape[1], "best_epoch": history["best_epoch"]}, model_dir + "/double_disco.pt")
@@ -799,4 +931,10 @@ if __name__ == "__main__":
           round(float(weighted_corr(preds["test"][bk, 0], preds["test"][bk, 1], ws["test"][bk])), 4))
     for j, name in enumerate(["DNN1", "DNN2"]):
         print(f"{name} test AUC:", round(weighted_roc(ys["test"], preds["test"][:, j], ws["test"])[2], 4))
+    # masses = [12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
+    # dump_run_info(os.path.join(model_dir, "run_info.txt"), args, features, masses, model, history, data,
+    #               input_files={"bkg file": BKG_FILE, "sig file": SIG_FILE},
+    #               per_mass_rows=rows, train_seconds=train_seconds)
+    dump_run_info(os.path.join(model_dir, "run_info.txt"), args, features, model, history, data,
+                  input_files={"bkg file": BKG_FILE, "sig file": SIG_FILE}, train_seconds=train_seconds)
     print("Saved: loss_curves.png, multipliers.png, roc.png, dnn1_dnn2_plane.png, double_disco.pt")

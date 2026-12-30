@@ -41,11 +41,17 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from disco_inference import scores_from_events
 from root_stack_plots import overlay_plot_root
+from root_stack_plots import overlay_regions_root
+from ABCD_data_driven import run_data_abcd
+import shutil
 
 # --------------------------------------------------
 # Configuration
 # --------------------------------------------------
-MODEL_FILE = "/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Model_output/Model_disc0p03clos0p15damp5batch4096q0p50p95_Resolve_parametric_condor_v2/double_disco_mdmm_Model_disc0p03clos0p15damp5batch4096q0p50p95_Resolve_parametric_condor_v2/double_disco.pt"
+# MODEL_FILE = "/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Model_output/Model_disc0p01clos0p50damp5batch4096q0p50p95_Resolve_parametric_condor/double_disco_mdmm_Model_disc0p01clos0p50damp5batch4096q0p50p95_Resolve_parametric_condor/double_disco.pt"
+
+MODEL_FILE = "/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Model_output/full_d0p01_c0p12_m0p015_bs12288_v3/double_disco_mdmm_full_d0p01_c0p12_m0p015_bs12288_v3/double_disco.pt"
+
                     # DNN1 and DNN2 thresholds
 BLIND_SR = True                           # do not draw / quote data in region A
 
@@ -58,7 +64,7 @@ DATA_BASE = ("/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/"
              "Data/NTuples_2024_Data_skim_lepCorr/merged")
 CATEGORY = "Resolved"
 
-parquet_dir = "/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Scored_parquets"
+parquet_dir = "/eos/user/b/bbapi/My_Analysis/2024_efficiency_study/DisCo_DNN/Scored_parquets_test"
 os.makedirs(parquet_dir, exist_ok=True)
 
 # OUT_SIGNAL = "signal_scored_DNN.parquet"
@@ -66,8 +72,20 @@ os.makedirs(parquet_dir, exist_ok=True)
 # OUT_DATA = "data_scored_DNN.parquet"
 # PLOT_DIR = "/eos/user/b/bbapi/www/Analysis_plots/DisCO_DNN/DNN_plots/"
 
-PLOT_DIR_BASE = "/eos/user/b/bbapi/www/Analysis_plots/DisCO_DNN_disc0p03clos0p15damp5batch4096q0p50p95_Resolve_parametric_v2/DNN_plots_param/"
+SRC_DIR = "/eos/user/b/bbapi/www/Analysis_plots/"
+RUN_DIR = os.path.join(SRC_DIR, "DisCO_DNN_full_d0p01_c0p12_m0p015_bs12288_v3_test/")
+PLOT_DIR_BASE = os.path.join(RUN_DIR, "DNN_plots_param/")
 PLOT_DIR = PLOT_DIR_BASE            # reassigned per mass point in main()
+
+masses = [12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
+dirs = [RUN_DIR, PLOT_DIR_BASE] + [os.path.join(PLOT_DIR_BASE, f"M{m}") for m in masses]
+
+for d in dirs:
+    os.makedirs(d, exist_ok=True)
+    shutil.copy(os.path.join(SRC_DIR, "index.php"), d)
+    shutil.copytree(os.path.join(SRC_DIR, "res"), os.path.join(d, "res"),
+                    dirs_exist_ok=True)
+    print(f"Copied index.php and res/ to {d}")
 
 LUMI = 109.0                              # fb^-1 (= 109/3, matches the 1/3 data sample)
 SIGNAL_XSEC = 1.457 * 0.01                # pb: WH x BR(H -> AA -> bbgg)
@@ -541,8 +559,35 @@ def diagnose(df_bkg, t1, t2, label=""):
 SCAN_COLS = ["t1", "t2", "S_A", "pred_A", "MC_A", "nonclosure", "pull_closure",
              "rel_unc", "contam", "nB", "nC", "nD", "base_ok", "Z"]
 
-def scan_cuts(df_sig_m, df_bkg, grid=np.arange(0.50, 0.96, 0.05),
-              min_raw=1000, max_contam=0.10):
+# def scan_cuts(df_sig_m, df_bkg, grid=np.arange(0.50, 0.96, 0.05),
+#               min_raw=1000, max_contam=0.10):
+#     rows = []
+#     for t1 in grid:
+#         for t2 in grid:
+#             Yb, Ys = _yields(df_bkg, t1, t2), _yields(df_sig_m, t1, t2)
+#             (A, sA, _), (B, sB, nB), (C, sC, nC), (D, sD, nD) = (Yb[r] for r in REGIONS)
+#             if min(B, C, D) <= 0:
+#                 continue
+#             contam = max(Ys[r][0] / Yb[r][0] for r in "BCD")
+#             pred = B * C / D
+#             s_pred = pred * np.sqrt((sB / B) ** 2 + (sC / C) ** 2 + (sD / D) ** 2)
+#             sigma_b = np.hypot(s_pred, A - pred)               # stat + non-closure
+#             base_ok = min(nB, nC, nD) >= min_raw and contam <= max_contam
+#             rows.append({"t1": t1, "t2": t2, "S_A": Ys["A"][0], "pred_A": pred, "MC_A": A,
+#                          "nonclosure": (A - pred) / pred,
+#                          "pull_closure": (A - pred) / np.hypot(sA, s_pred),
+#                          "rel_unc": sigma_b / pred, "contam": contam,
+#                          "nB": nB, "nC": nC, "nD": nD, "base_ok": base_ok,
+#                          "Z": asimov_Z(Ys["A"][0], pred, sigma_b) if base_ok else np.nan})
+#     return pd.DataFrame(rows, columns=SCAN_COLS)
+
+
+def scan_cuts(df_sig_m, df_bkg, grid=np.arange(0.20, 0.85, 0.05),
+              min_raw=1000, max_contam=0.1, min_sig_eff=None, sig_total=None):
+    """min_sig_eff: optional minimum fraction of signal yield kept in region A
+                    (e.g. 0.80); None disables it.
+       sig_total  : signal yield before any cut. If None, it is taken as the
+                    sum of the signal yields over all regions."""
     rows = []
     for t1 in grid:
         for t2 in grid:
@@ -551,11 +596,16 @@ def scan_cuts(df_sig_m, df_bkg, grid=np.arange(0.50, 0.96, 0.05),
             if min(B, C, D) <= 0:
                 continue
             contam = max(Ys[r][0] / Yb[r][0] for r in "BCD")
+            tot = sig_total if sig_total is not None else sum(Ys[r][0] for r in REGIONS)
+            sig_eff = Ys["A"][0] / tot if tot > 0 else np.nan
             pred = B * C / D
             s_pred = pred * np.sqrt((sB / B) ** 2 + (sC / C) ** 2 + (sD / D) ** 2)
             sigma_b = np.hypot(s_pred, A - pred)               # stat + non-closure
             base_ok = min(nB, nC, nD) >= min_raw and contam <= max_contam
-            rows.append({"t1": t1, "t2": t2, "S_A": Ys["A"][0], "pred_A": pred, "MC_A": A,
+            if min_sig_eff is not None:
+                base_ok = base_ok and sig_eff >= min_sig_eff
+            rows.append({"t1": t1, "t2": t2, "S_A": Ys["A"][0], "sig_eff": sig_eff,
+                         "pred_A": pred, "MC_A": A,
                          "nonclosure": (A - pred) / pred,
                          "pull_closure": (A - pred) / np.hypot(sA, s_pred),
                          "rel_unc": sigma_b / pred, "contam": contam,
@@ -563,26 +613,37 @@ def scan_cuts(df_sig_m, df_bkg, grid=np.arange(0.50, 0.96, 0.05),
                          "Z": asimov_Z(Ys["A"][0], pred, sigma_b) if base_ok else np.nan})
     return pd.DataFrame(rows, columns=SCAN_COLS)
 
-
-def select_cuts(scan, start=0.20, step=0.05, max_syst=0.50, max_rel_unc=None):
+def select_cuts(scan, start=0.20, step=0.05, max_syst=0.50, max_rel_unc=None,
+                use_closure=True):
     """Return (best_row, limit_used) or (None, None).
-    max_syst   : hard boundary on |non-closure|, the largest systematic you accept
-    max_rel_unc: optional boundary on the total relative background uncertainty"""
+    max_syst    : hard boundary on |non-closure|, the largest systematic you accept
+    max_rel_unc : optional boundary on the total relative background uncertainty
+    use_closure : if False, the non-closure criterion is ignored entirely
+                  (limit_used is returned as None in that case)"""
     ok = scan[scan["base_ok"]]
-    lim = start
-    while lim <= max_syst + 1e-9:
-        sel = ok[ok["nonclosure"].abs() <= lim]
+
+    def best(sel):
         if max_rel_unc is not None:
             sel = sel[sel["rel_unc"] <= max_rel_unc]
-        if len(sel):
-            return sel.sort_values("Z", ascending=False).iloc[0], round(lim, 2)
+        return sel.sort_values("Z", ascending=False).iloc[0] if len(sel) else None
+
+    # Closure criterion off: single pass, no limit relaxation
+    if not use_closure:
+        row = best(ok)
+        return (row, None) if row is not None else (None, None)
+
+    lim = start
+    while lim <= max_syst + 1e-9:
+        row = best(ok[ok["nonclosure"].abs() <= lim])
+        if row is not None:
+            return row, round(lim, 2)
         lim += step
     return None, None
 
 # --------------------------------------------------
 # Plotting helpers
 # --------------------------------------------------
-def cms_label(ax, status="Private work"):
+def cms_label(ax, status="preliminary"):
     ax.text(0.0, 1.02, "CMS", transform=ax.transAxes, fontweight="bold", fontsize=14)
     ax.text(0.10, 1.02, status, transform=ax.transAxes, style="italic", fontsize=11)
     ax.text(1.0, 1.02, f"2024 ({LUMI} fb$^{{-1}}$)", transform=ax.transAxes,
@@ -832,7 +893,7 @@ def main():
     print("Loading data...")
     files = get_data_files()
     idx = get_random_indices(files, fraction=fraction, seed=12345)
-    df_data = load_selected_data(files, idx, base_feats + ["mass"])
+    df_data = load_selected_data(files, idx, base_feats + ["mass", "mass_point"])
     df_data = df_data.rename(columns={"mass": "CMS_hgg_mass"})
 
     # placeholder so the column exists; overwritten for every hypothesis below
@@ -868,6 +929,7 @@ def main():
 
     REGIONS = ("A", "B", "C", "D")
     bkg_reg = {r: {} for r in REGIONS}
+    bkg_reg_full = {r: {} for r in REGIONS}
     sig_reg = {r: {} for r in REGIONS}
 
     for m in masses:
@@ -911,10 +973,18 @@ def main():
         min_raw = 1000
         if m <= 20:
             min_raw = 200
-        scan = scan_cuts(df_sig_m, df_bkg, min_raw = min_raw)
+
+        min_sig_eff = 0.7
+        if m==20:
+            min_sig_eff = 0.4
+        elif m < 20:
+            min_sig_eff = 0.2
+        # scan = scan_cuts(df_sig_m, df_bkg, min_raw = min_raw)
+        grid = np.arange(0.20, 0.75, 0.05) if m == 20 else np.arange(0.2, 0.75, 0.05)
+        scan = scan_cuts(df_sig_m, df_bkg, min_raw = min_raw ,min_sig_eff=min_sig_eff, grid=grid)
         scan.to_csv(PLOT_DIR + "cut_scan.csv", index=False)
 
-        best, nc_limit = select_cuts(scan, start=0.20, step=0.05, max_syst=0.50)
+        best, nc_limit = select_cuts(scan, start=0.20, step=0.05, max_syst=0.50, use_closure=True)
         if best is None:
             ok = scan[scan["base_ok"]]
             w = ok.iloc[ok["nonclosure"].abs().argsort()[:1]].iloc[0] if len(ok) else None
@@ -926,9 +996,9 @@ def main():
             continue
 
         CUT1, CUT2 = float(best.t1), float(best.t2)
-        print(f"  cuts {CUT1:.2f}/{CUT2:.2f}, closure limit used {nc_limit:.2f}, "
-              f"non-closure {100 * best.nonclosure:+.0f}%, Z = {best.Z:.3g}")
-
+        # print(f"  cuts {CUT1:.2f}/{CUT2:.2f}, closure limit used {nc_limit:.2f}, "
+        #       f"non-closure {100 * best.nonclosure:+.0f}%, Z = {best.Z:.3g}")
+        print(f"  cuts {CUT1:.2f}/{CUT2:.2f}, Z = {best.Z:.3g}")
 
         # for df in (df_bkg, df_data, df_sig):
         #     add_regions(df, CUT1, CUT2)                          # must pass cuts explicitly
@@ -944,11 +1014,13 @@ def main():
         cols = ["CMS_hgg_mass", "w_phys"]
         for r in REGIONS:
             bkg_reg[r][m] = apply_mass_window(df_bkg[df_bkg["region"] == r])[cols].copy()
+            bkg_reg_full[r][m] = df_bkg[df_bkg["region"] == r][cols].copy()
             sig_reg[r][m] = apply_mass_window(df_sig_m[df_sig_m["region"] == r])[cols].copy()
 
         df_sig_m.to_parquet(f"{parquet_dir}/signal_scored_DNN_{mtag}.parquet", index=False)
         df_bkg.to_parquet(f"{parquet_dir}/background_scored_DNN_{mtag}.parquet", index=False)
         df_data.to_parquet(f"{parquet_dir}/data_scored_DNN_{mtag}.parquet", index=False)
+        # df_data[df_data["region"] != "A"].to_parquet(f"{parquet_dir}/data_scored_DNN_{mtag}.parquet", index=False)
 
         # res = abcd_report(df_sig_m, df_bkg, df_data, PLOT_DIR + "ABCD_yields.csv", CUT1, CUT2)
         # --- full range (scan and cuts were chosen on this)
@@ -978,7 +1050,8 @@ def main():
 
         summary.append({"mass": m, "CUT1": CUT1, "CUT2": CUT2,
                         **_summ(res, m, ""), **_summ(res_win, m, "_win")})
-        # make_all_plots(df_sig_m, df_bkg, df_data, features + ["CMS_hgg_mass"], CUT1, CUT2)
+        make_all_plots(df_sig_m, df_bkg, df_data, features + ["CMS_hgg_mass"], CUT1, CUT2)
+        run_data_abcd(apply_mass_window(df_data), apply_mass_window(df_bkg),PLOT_DIR, base_feats + ["CMS_hgg_mass"], get_binning,tag=f" m_A={m:g}")
 
         # cl = res["closure"] or {}
         # Ys, Yb = res["Y_sig"][int(round(m))], res["Y_bkg"]
@@ -1000,6 +1073,104 @@ def main():
         #     "nonclosure": cl.get("nonclosure", np.nan),
         #     "pull": cl.get("pull", np.nan),
         # })
+
+    # masses that passed the cut selection (skipped ones are not in bkg_reg)
+    done = [m for m in masses if m in bkg_reg["A"]]
+
+    # re-nest {region: {mass: df}} -> {mass: {region: df}}
+    bkgs = {m: {r: bkg_reg_full[r][m] for r in REGIONS} for m in done}
+
+    overlay_regions_root(
+        PLOT_DIR_BASE + "shape_ABCD",
+        obs="CMS_hgg_mass",
+        xlabel="m_{#gamma#gamma} [GeV]",
+        bins=np.linspace(10, 70, 31),
+        bkgs=bkgs,
+        lumi=LUMI,
+        masses=done,
+        regions=REGIONS,
+    )
+    overlay_regions_root(
+        PLOT_DIR_BASE + "shape_ABCD",
+        obs="CMS_hgg_mass",
+        xlabel="m_{#gamma#gamma} [GeV]",
+        bins=np.linspace(10, 70, 31),
+        bkgs=bkgs,
+        lumi=LUMI,
+        masses=done,
+        regions=REGIONS,
+        logy=False
+    )
+
+    overlay_regions_root(
+        PLOT_DIR_BASE + "shape_ABCD",
+        obs="CMS_hgg_mass",
+        xlabel="m_{#gamma#gamma} [GeV]",
+        bins=np.linspace(10, 100, 46),
+        bkgs=bkgs,
+        lumi=LUMI,
+        masses=done,
+        regions=REGIONS,
+        extra_ext = "10to100"
+    )
+    overlay_regions_root(
+        PLOT_DIR_BASE + "shape_ABCD",
+        obs="CMS_hgg_mass",
+        xlabel="m_{#gamma#gamma} [GeV]",
+        bins=np.linspace(10, 100, 46),
+        bkgs=bkgs,
+        lumi=LUMI,
+        masses=done,
+        regions=REGIONS,
+        logy=False,
+        extra_ext = "10to100"
+    )
+
+    overlay_regions_root(
+        PLOT_DIR_BASE + "shape_ABCD",
+        obs="CMS_hgg_mass",
+        xlabel="m_{#gamma#gamma} [GeV]",
+        bins=np.linspace(10, 70, 31),
+        bkgs=bkgs,
+        lumi=LUMI,
+        masses=done,
+        regions=("A", "D"),
+    )
+    overlay_regions_root(
+        PLOT_DIR_BASE + "shape_ABCD",
+        obs="CMS_hgg_mass",
+        xlabel="m_{#gamma#gamma} [GeV]",
+        bins=np.linspace(10, 70, 31),
+        bkgs=bkgs,
+        lumi=LUMI,
+        masses=done,
+        regions=("A", "D"),
+        logy=False
+    )
+
+    overlay_regions_root(
+        PLOT_DIR_BASE + "shape_ABCD",
+        obs="CMS_hgg_mass",
+        xlabel="m_{#gamma#gamma} [GeV]",
+        bins=np.linspace(10, 100, 46),
+        bkgs=bkgs,
+        lumi=LUMI,
+        masses=done,
+        regions=("A", "D"),
+        extra_ext = "10to100"
+    )
+    overlay_regions_root(
+        PLOT_DIR_BASE + "shape_ABCD",
+        obs="CMS_hgg_mass",
+        xlabel="m_{#gamma#gamma} [GeV]",
+        bins=np.linspace(10, 100, 46),
+        bkgs=bkgs,
+        lumi=LUMI,
+        masses=done,
+        regions=("A", "D"),
+        logy=False,
+        extra_ext = "10to100"
+    )
 
     masses_to_overlay = [m for m in (15, 20, 35, 45, 55) if m in bkg_reg["D"]]
 

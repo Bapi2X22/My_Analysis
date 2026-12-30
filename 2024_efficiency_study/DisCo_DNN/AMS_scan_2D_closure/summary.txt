@@ -1,0 +1,83 @@
+Mass = 12
+No point satisfies the constraints
+
+Mass = 15
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.650
+Signal     : 0.680439  (eff = 0.828)
+Background : 1.037177
+AMS        : 0.609895
+Max contam.: 0.0011
+Non-closure: +0.1889 (limit: 0.2)
+
+Mass = 20
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.650
+Signal     : 2.418869  (eff = 0.883)
+Background : 0.659269
+AMS        : 2.156100
+Max contam.: 0.0014
+Non-closure: +0.1889 (limit: 0.2)
+
+Mass = 25
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.650
+Signal     : 4.668386  (eff = 0.907)
+Background : 0.867432
+AMS        : 3.344254
+Max contam.: 0.0024
+Non-closure: +0.1889 (limit: 0.2)
+
+Mass = 30
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.650
+Signal     : 5.710804  (eff = 0.877)
+Background : 0.862874
+AMS        : 3.908310
+Max contam.: 0.0041
+Non-closure: +0.1889 (limit: 0.2)
+
+Mass = 35
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.650
+Signal     : 6.523834  (eff = 0.857)
+Background : 1.197166
+AMS        : 3.966865
+Max contam.: 0.0049
+Non-closure: +0.1889 (limit: 0.2)
+
+Mass = 40
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.650
+Signal     : 6.482017  (eff = 0.824)
+Background : 1.825633
+AMS        : 3.494610
+Max contam.: 0.0066
+Non-closure: +0.1889 (limit: 0.2)
+
+Mass = 45
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.650
+Signal     : 6.283512  (eff = 0.782)
+Background : 1.548511
+AMS        : 3.580956
+Max contam.: 0.0072
+Non-closure: +0.1889 (limit: 0.2)
+
+Mass = 50
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.650
+Signal     : 5.953908  (eff = 0.746)
+Background : 1.543287
+AMS        : 3.434026
+Max contam.: 0.0091
+Non-closure: +0.1889 (limit: 0.2)
+
+Mass = 55
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.650
+Signal     : 5.581201  (eff = 0.707)
+Background : 1.192833
+AMS        : 3.516734
+Max contam.: 0.0124
+Non-closure: +0.1889 (limit: 0.2)
+
+Mass = 60
+Best cuts  : DNN1 >= 0.500, DNN2 >= 0.600
+Signal     : 6.121283  (eff = 0.707)
+Background : 0.570015
+AMS        : 4.551640
+Max contam.: 0.0149
+Non-closure: +0.2163 (limit: 0.25)
+

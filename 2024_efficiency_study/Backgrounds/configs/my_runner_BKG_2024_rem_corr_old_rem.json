@@ -1,18 +1,13 @@
 {
-    "samplejson": "sample_skimmed.json",
+    "samplejson": "BKG_unpc.json",
     "workflow": "HtoAAtoBBGG_WH_processor",
     "metaconditions": "Era2023_postBPix_v1_mine",
     "taggers": [],
     "year": {
-        "DYGto2LG4_24SummerRun3": ["2024"],
-        "WtoMuNu0J_24SummerRun3": ["2024"],
-        "DYto2E50_24SummerRun3": ["2024"]
-
+        "WtoMuNu1J_24SummerRun3": ["2024"]
     },
     "corrections": {
-        "DYGto2LG4_24SummerRun3": ["Smearing", "TriggerSF_singleLep", "Electron_Smearing_EGM", "MuonScaRe", "MuonIdMediumSF", "ElectronIdSFWP80iso", "MuonIsoMediumSF_IdMedium", "jec_jet_syst", "bTagFixedWP_UParTAK4Medium_bbgg", "Pileup", "SF_photon_PixVeto_bbgg"],
-        "WtoMuNu0J_24SummerRun3": ["Smearing", "TriggerSF_singleLep", "Electron_Smearing_EGM", "MuonScaRe", "MuonIdMediumSF", "ElectronIdSFWP80iso", "MuonIsoMediumSF_IdMedium", "jec_jet_syst", "bTagFixedWP_UParTAK4Medium_bbgg", "Pileup", "SF_photon_PixVeto_bbgg"],
-        "DYto2E50_24SummerRun3": ["Smearing", "TriggerSF_singleLep", "Electron_Smearing_EGM", "MuonScaRe", "MuonIdMediumSF", "ElectronIdSFWP80iso", "MuonIsoMediumSF_IdMedium", "jec_jet_syst", "bTagFixedWP_UParTAK4Medium_bbgg", "Pileup", "SF_photon_PixVeto_bbgg"]
+        "WtoMuNu1J_24SummerRun3": ["Smearing", "TriggerSF_singleLep", "Electron_Smearing_EGM", "MuonScaRe", "MuonIdMediumSF", "ElectronIdSFWP80iso", "MuonIsoMediumSF_IdMedium", "jec_jet_syst", "bTagFixedWP_UParTAK4Medium_bbgg", "Pileup", "SF_photon_PixVeto_bbgg"]
     },
     "systematics": {}
 }

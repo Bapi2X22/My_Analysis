@@ -35,6 +35,7 @@ def add_features(arr):
     arr["pt_ratio"] = ak.where(arr["pholead_pt"] != 0,arr["phosublead_pt"] / arr["pholead_pt"],-999.0)
     arr["energy_resol_lead"] = ak.where(arr["pholead_energyRaw"] != 0,arr["pholead_energyErr"] / arr["pholead_energyRaw"],-999.0)
     arr["energy_resol_sublead"] = ak.where(arr["phosublead_energyRaw"] != 0,arr["phosublead_energyErr"] / arr["phosublead_energyRaw"],-999.0)
+    arr["m_hyp"] = (arr["CMS_hgg_mass"]-arr["mass_point"])/arr["CMS_hgg_mass"]
     # Add more derived features here
 
     return arr
@@ -139,8 +140,8 @@ total_sumws = {name: [] for name in tree_names}
 # First pass: Read all mass points
 # --------------------------------------------------
 
-# for fname in sorted(glob.glob("Signal/output_WHM*root")):
-for fname in sorted(glob.glob("Signal/output_WHM35*root")):
+for fname in sorted(glob.glob("Signal/output_WHM*root")):
+# for fname in sorted(glob.glob("Signal/output_WHM35*root")):
 
     mass = int(fname.split("_M")[1].split("_")[0])
 
